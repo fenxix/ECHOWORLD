@@ -44,6 +44,8 @@ html, body {
   right: calc(12px + env(safe-area-inset-right, 0px));
 }
 
+.btn.small.journal-btn { top: calc(52px + env(safe-area-inset-top, 0px)); }
+
 .joy {
   left: calc(28px + env(safe-area-inset-left, 0px));
   bottom: calc(28px + env(safe-area-inset-bottom, 0px));
@@ -78,3 +80,50 @@ html, body {
   pointer-events: none; z-index: 10;
 }
 @media (orientation: portrait) and (pointer: coarse) { #rotate { display: block; } }
+
+/* --- Этап 2: подсказка, изучение, уведомление, журнал --- */
+.prompt, .study {
+  left: 50%; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  padding: 8px 14px; border-radius: 10px; background: var(--ui);
+  border: 1px solid var(--other); font-size: 13px; text-align: center;
+  opacity: 0; transition: opacity 0.2s;
+}
+.prompt { max-width: 46vw; }
+.study { width: min(220px, 40vw); }
+.prompt.show, .study.show { opacity: 1; }
+.study .bar { height: 6px; margin-top: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
+.study .bar i { display: block; height: 100%; width: 0; background: var(--other); }
+
+.banner {
+  top: calc(52px + env(safe-area-inset-top, 0px)); left: 50%; transform: translate(-50%, -8px);
+  padding: 10px 20px; border-radius: 12px; text-align: center; white-space: nowrap;
+  background: rgba(60, 40, 110, 0.88); border: 1px solid var(--other);
+  box-shadow: 0 0 16px rgba(180, 140, 255, 0.5);
+  opacity: 0; transition: opacity 0.3s, transform 0.3s;
+}
+.banner.show { opacity: 1; transform: translate(-50%, 0); }
+.banner b { display: block; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #e5d6ff; }
+.banner span { font-size: 18px; font-weight: 700; }
+
+.journal {
+  inset: 0; display: none; align-items: center; justify-content: center;
+  background: rgba(5, 10, 8, 0.55); pointer-events: auto; touch-action: none;
+}
+.journal.open { display: flex; }
+.panel {
+  width: min(420px, 88vw); max-height: 80vh; display: flex; flex-direction: column; overflow: hidden;
+  border-radius: 14px; background: rgba(14, 22, 19, 0.94); border: 1px solid var(--accent);
+}
+#hud.other .panel { border-color: var(--other); }
+.panel .head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 12px; font-weight: 700; border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+}
+.panel .btn.close { padding: 4px 10px; }
+.panel .list { padding: 10px 12px; overflow-y: auto; touch-action: pan-y; }
+.entry { padding: 10px; margin-bottom: 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.06); font-size: 13px; line-height: 1.4; }
+.entry .name { font-size: 15px; font-weight: 700; }
+.entry .meta { opacity: 0.8; }
+.entry .chip { display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 999px; font-size: 12px; border: 1px solid rgba(255, 255, 255, 0.3); }
+.entry.found .chip { border-color: var(--accent); color: var(--accent); }
+.entry .note { margin-top: 6px; opacity: 0.8; }

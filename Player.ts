@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import { heightAt } from './terrain';
 import type { Collider } from './Forest';
 
-const SPEED = 5; // м/с
+const WALK_SPEED = 3.6; // м/с (раньше было 5 — стало медленнее на 28%)
+const RUN_SPEED = 6; // зарезервировано под будущий режим бега, пока не используется
+const ACCEL = 10; // «резкость» разгона, 1/с: чем больше, тем отзывчивее
+const DECEL = 8; // «резкость» торможения, 1/с
 const RADIUS = 0.4;
 const LIMIT = 70; // граница мира от центра
 
@@ -13,6 +16,9 @@ export class Player {
   private readonly legR = new THREE.Group();
   private heading = Math.PI;
   private walk = 0;
+  private vx = 0;
+  private vz = 0;
+  private curSpeed = 0;
 
   constructor(private readonly colliders: Collider[]) {
     const cloth = new THREE.MeshLambertMaterial({ color: 0x3f7fbf });
@@ -46,12 +52,24 @@ export class Player {
     return this.group.position;
   }
 
-  /** move: x вправо, y вперёд (относительно камеры); yaw — поворот камеры. */
-  update(dt: number, move: { x: number; y: number }, yaw: number): void {
+  /** Текущая скорость, м/с. */
+  get speed(): number {
+    return this.curSpeed;
+  }
+
+  /**
+   * move: x вправо, y вперёд (относительно камеры); yaw — поворот камеры.
+   * run — задел под режим бега: пока Game его не передаёт, персонаж всегда идёт шагом.
+   */
+  update(dt: number, move: { x: number; y: number }, yaw: number, run = false): void {
     const p = this.group.position;
     const mag = Math.min(1, Math.hypot(move.x, move.y));
+    const active = mag > 0.01;
 
-    if (mag > 0.01) {
+    // Целевая скорость: куда и как быстро хотим идти.
+    let tx = 0;
+    let tz = 0;
+    if (active) {
       const s = Math.sin(yaw);
       const c = Math.cos(yaw);
       const mx = -s * move.y + c * move.x;
@@ -59,23 +77,38 @@ export class Player {
       const len = Math.hypot(mx, mz);
       const dx = mx / len;
       const dz = mz / len;
+      const top = (run ? RUN_SPEED : WALK_SPEED) * mag; // наклон джойстика = доля скорости
+      tx = dx * top;
+      tz = dz * top;
 
-      p.x += dx * SPEED * mag * dt;
-      p.z += dz * SPEED * mag * dt;
-      this.collide(p);
-
-      const diff = Math.atan2(Math.sin(Math.atan2(dx, dz) - this.heading), Math.cos(Math.atan2(dx, dz) - this.heading));
+      const want = Math.atan2(dx, dz);
+      const diff = Math.atan2(Math.sin(want - this.heading), Math.cos(want - this.heading));
       this.heading += diff * (1 - Math.exp(-14 * dt));
       this.group.rotation.y = this.heading;
-
-      this.walk += dt * 9 * mag;
-      const swing = Math.sin(this.walk) * 0.7;
-      this.legL.rotation.x = swing;
-      this.legR.rotation.x = -swing;
-    } else {
-      this.legL.rotation.x = 0;
-      this.legR.rotation.x = 0;
     }
+
+    // Плавный разгон и торможение: скорость тянется к целевой.
+    const k = 1 - Math.exp(-(active ? ACCEL : DECEL) * dt);
+    this.vx += (tx - this.vx) * k;
+    this.vz += (tz - this.vz) * k;
+    this.curSpeed = Math.hypot(this.vx, this.vz);
+    if (!active && this.curSpeed < 0.02) {
+      this.vx = 0;
+      this.vz = 0;
+      this.curSpeed = 0;
+    }
+
+    if (this.curSpeed > 0) {
+      p.x += this.vx * dt;
+      p.z += this.vz * dt;
+      this.collide(p);
+    }
+
+    // Ноги шагают в такт реальной скорости (при 5 м/с было 9 рад/с — сохраняем шаг на метр).
+    this.walk += dt * this.curSpeed * 1.8;
+    const swing = Math.sin(this.walk) * 0.7 * Math.min(1, this.curSpeed / WALK_SPEED);
+    this.legL.rotation.x = swing;
+    this.legR.rotation.x = -swing;
 
     p.y = heightAt(p.x, p.z);
   }

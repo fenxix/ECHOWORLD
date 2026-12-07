@@ -1,4 +1,5 @@
 import type { PerceptionMode } from './Perception';
+import type { JournalRow } from './Journal';
 
 function el<T extends HTMLElement>(root: HTMLElement, selector: string): T {
   const node = root.querySelector<T>(selector);
@@ -6,20 +7,32 @@ function el<T extends HTMLElement>(root: HTMLElement, selector: string): T {
   return node;
 }
 
-/** Игровой интерфейс: FPS, индикатор восприятия, кнопки, джойстик. */
+/** Игровой интерфейс: FPS, индикатор восприятия, кнопки, джойстик, подсказки, журнал. */
 export class Hud {
   /** Значение джойстика: x вправо, y вперёд, от -1 до 1. */
   readonly joy = { x: 0, y: 0 };
   onPerception: () => void = () => {};
   onInteract: () => void = () => {};
   onQuality: () => void = () => {};
+  onJournal: () => void = () => {};
 
   private readonly root = document.createElement('div');
   private readonly fpsEl: HTMLElement;
   private readonly modeEl: HTMLElement;
   private readonly qualityEl: HTMLElement;
   private readonly toastEl: HTMLElement;
+  private readonly promptEl: HTMLElement;
+  private readonly studyEl: HTMLElement;
+  private readonly studyBar: HTMLElement;
+  private readonly bannerEl: HTMLElement;
+  private readonly bannerTitle: HTMLElement;
+  private readonly bannerText: HTMLElement;
+  private readonly journalEl: HTMLElement;
+  private readonly journalList: HTMLElement;
   private toastTimer = 0;
+  private bannerTimer = 0;
+  private promptText: string | null = null;
+  private studyPct = -1; // -1 = шкала скрыта
 
   constructor() {
     this.root.id = 'hud';
@@ -27,22 +40,46 @@ export class Hud {
       <div class="fps">FPS --</div>
       <div class="mode"></div>
       <button class="btn small quality" type="button" tabindex="-1"></button>
+      <button class="btn small journal-btn" type="button" tabindex="-1">Журнал</button>
       <div class="joy"><div class="knob"></div></div>
       <div class="actions">
         <button class="btn round interact" type="button" tabindex="-1">Действие</button>
         <button class="btn round main perception" type="button" tabindex="-1">Восприятие</button>
       </div>
-      <div class="toast"></div>`;
+      <div class="banner"><b></b><span></span></div>
+      <div class="prompt"></div>
+      <div class="study"><div class="label">Изучение…</div><div class="bar"><i></i></div></div>
+      <div class="toast"></div>
+      <div class="journal">
+        <div class="panel">
+          <div class="head"><span>Журнал существ</span><button class="btn close" type="button" tabindex="-1">✕</button></div>
+          <div class="list"></div>
+        </div>
+      </div>`;
     document.body.appendChild(this.root);
 
     this.fpsEl = el(this.root, '.fps');
     this.modeEl = el(this.root, '.mode');
     this.qualityEl = el(this.root, '.quality');
     this.toastEl = el(this.root, '.toast');
+    this.promptEl = el(this.root, '.prompt');
+    this.studyEl = el(this.root, '.study');
+    this.studyBar = el(this.root, '.study .bar i');
+    this.bannerEl = el(this.root, '.banner');
+    this.bannerTitle = el(this.root, '.banner b');
+    this.bannerText = el(this.root, '.banner span');
+    this.journalEl = el(this.root, '.journal');
+    this.journalList = el(this.root, '.journal .list');
 
     this.bind(this.qualityEl, () => this.onQuality());
     this.bind(el(this.root, '.interact'), () => this.onInteract());
     this.bind(el(this.root, '.perception'), () => this.onPerception());
+    this.bind(el(this.root, '.journal-btn'), () => this.onJournal());
+    this.bind(el(this.root, '.journal .close'), () => this.toggleJournal(false));
+    // Тап по затемнённому фону вокруг панели тоже закрывает журнал.
+    this.journalEl.addEventListener('pointerdown', (e) => {
+      if (e.target === this.journalEl) this.toggleJournal(false);
+    });
     this.setupJoystick(el(this.root, '.joy'), el(this.root, '.knob'));
     this.setMode('normal');
   }
@@ -65,6 +102,72 @@ export class Hud {
     this.toastEl.classList.add('show');
     window.clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => this.toastEl.classList.remove('show'), 1800);
+  }
+
+  /** Подсказка взаимодействия над кнопками; null — спрятать. DOM трогаем только при смене текста. */
+  setPrompt(text: string | null): void {
+    if (text === this.promptText) return;
+    this.promptText = text;
+    if (text !== null) this.promptEl.textContent = text;
+    this.promptEl.classList.toggle('show', text !== null);
+  }
+
+  /** Шкала изучения: 0..1, null — спрятать. Ширина обновляется только при смене процента. */
+  setStudy(progress: number | null): void {
+    if (progress === null) {
+      if (this.studyPct !== -1) {
+        this.studyPct = -1;
+        this.studyEl.classList.remove('show');
+      }
+      return;
+    }
+    const pct = Math.round(progress * 100);
+    if (pct === this.studyPct) return;
+    if (this.studyPct === -1) this.studyEl.classList.add('show');
+    this.studyPct = pct;
+    this.studyBar.style.width = pct + '%';
+  }
+
+  /** Крупное уведомление сверху (открытие существа). */
+  notify(title: string, text: string): void {
+    this.bannerTitle.textContent = title;
+    this.bannerText.textContent = text;
+    this.bannerEl.classList.add('show');
+    window.clearTimeout(this.bannerTimer);
+    this.bannerTimer = window.setTimeout(() => this.bannerEl.classList.remove('show'), 3800);
+  }
+
+  /** Перерисовывает список журнала. Вызывать только при изменении данных. */
+  setJournal(rows: JournalRow[]): void {
+    this.journalList.textContent = '';
+    for (const r of rows) {
+      const item = document.createElement('div');
+      item.className = 'entry' + (r.discovered ? ' found' : '');
+
+      const name = document.createElement('div');
+      name.className = 'name';
+      name.textContent = r.name;
+
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = 'Восприятие: ' + r.perception;
+
+      const chip = document.createElement('span');
+      chip.className = 'chip';
+      chip.textContent = r.discovered ? 'Открыто' : 'Не открыто';
+
+      const note = document.createElement('div');
+      note.className = 'note';
+      note.textContent = r.note;
+
+      item.append(name, meta, chip, note);
+      this.journalList.appendChild(item);
+    }
+  }
+
+  /** open не указан — переключить. */
+  toggleJournal(open?: boolean): void {
+    this.journalEl.classList.toggle('open', open);
   }
 
   private bind(button: HTMLElement, fn: () => void): void {
