@@ -9,6 +9,7 @@ export class Input {
   onPerception: () => void = () => {};
   onInteract: () => void = () => {};
   onJournal: () => void = () => {};
+  onInventory: () => void = () => {};
 
   private readonly keys = new Set<string>();
   private readonly out = { x: 0, y: 0 };
@@ -23,6 +24,7 @@ export class Input {
       if (e.code === 'KeyQ') this.onPerception();
       if (e.code === 'KeyE') this.onInteract();
       if (e.code === 'KeyJ') this.onJournal();
+      if (e.code === 'KeyI') this.onInventory();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());

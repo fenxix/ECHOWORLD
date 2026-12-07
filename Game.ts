@@ -9,6 +9,9 @@ import { EchoCrystal } from './EchoCrystal';
 import { Creature } from './Creature';
 import { Traces } from './Traces';
 import { Journal, ECHOLIS } from './Journal';
+import { Inventory } from './Inventory';
+import { Resources } from './Resources';
+import { resourceDef, RESOURCE_DEFS, type ResourceType } from './ResourceTypes';
 import { SaveManager, SAVE_VERSION, type SaveData } from './SaveSystem';
 import { createDefaultBackend } from './SaveStorage';
 
@@ -48,11 +51,20 @@ export class Game {
   private readonly creature = new Creature(this.forest.colliders);
   private readonly traces = new Traces(this.creature);
   private readonly journal = new Journal();
+  private readonly inventory = new Inventory();
+  private readonly resources = new Resources(this.forest, [{ x: 8, z: -6, r: 4 }]); // 8, -6 — большой эхо-кристалл
   private readonly saves = new SaveManager(createDefaultBackend());
   private readonly player: Player;
   private readonly rig: CameraRig;
   private readonly input: Input;
   private readonly perception: Perception;
+
+  private readonly collectPrompts = Object.fromEntries(
+    RESOURCE_DEFS.map((d) => [
+      d.type,
+      'Собрать: ' + d.name + ' — ' + (window.matchMedia('(pointer: coarse)').matches ? 'кнопка «Действие»' : 'клавиша E'),
+    ]),
+  ) as Record<ResourceType, string>;
 
   private readonly promptText =
     'Изучить существо: ' + (window.matchMedia('(pointer: coarse)').matches ? 'кнопка «Действие»' : 'клавиша E');
@@ -86,6 +98,7 @@ export class Game {
     this.player = new Player(this.forest.colliders);
     this.scene.add(
       hemi, sun, this.forest.group, this.crystal.group, this.creature.group, this.traces.group, this.player.group,
+      this.resources.group,
     );
 
     this.rig = new CameraRig(this.camera);
@@ -95,9 +108,11 @@ export class Game {
     this.input.onPerception = () => this.togglePerception();
     this.input.onInteract = () => this.interact();
     this.input.onJournal = () => this.hud.toggleJournal();
+    this.input.onInventory = () => this.hud.toggleInventory();
     this.hud.onPerception = () => this.togglePerception();
     this.hud.onInteract = () => this.interact();
     this.hud.onJournal = () => this.hud.toggleJournal();
+    this.hud.onInventory = () => this.hud.toggleInventory();
     this.hud.onQuality = () => {
       this.quality = ORDER[(ORDER.indexOf(this.quality) + 1) % ORDER.length];
       try {
@@ -107,12 +122,16 @@ export class Game {
       }
       this.applyQuality();
     };
-    this.perception.onChange = (mode) => this.hud.setMode(mode);
+    this.perception.onChange = (mode) => {
+      this.hud.setMode(mode);
+      this.resources.setMode(mode);
+    };
     this.hud.setJournal(this.journal.rows());
     this.hud.onNewGame = () => this.startNewGame();
     this.hud.setSaveStatus(this.saves.persistent);
 
     this.loadProgress();
+    this.refreshInventory();
     this.savedX = this.player.position.x;
     this.savedZ = this.player.position.z;
 
@@ -192,7 +211,7 @@ export class Game {
     }
 
     const canStudy = other && dist < INTERACT_RANGE && !this.journal.has(ECHOLIS.id);
-    this.hud.setPrompt(canStudy ? this.promptText : null);
+    this.hud.setPrompt(canStudy ? this.promptText : this.resourcePrompt());
   }
 
   private startStudy(): void {
@@ -234,6 +253,7 @@ export class Game {
       player: { x: p.x, z: p.z },
       perception: this.perception.mode,
       creatures: this.journal.ids(),
+      inventory: { ...this.inventory.exportData(), collected: this.resources.collectedIds() },
     };
   }
 
@@ -264,6 +284,8 @@ export class Game {
     if (res.status === 'loaded') {
       const d = res.data;
       this.journal.restore(d.creatures);
+      this.inventory.restore(d.inventory);
+      this.resources.restore(d.inventory.collected);
       this.player.teleport(d.player.x, d.player.z);
       if (d.perception !== this.perception.mode) this.perception.restore(d.perception);
       this.hud.setJournal(this.journal.rows());
@@ -284,7 +306,40 @@ export class Game {
     window.location.reload();
   }
 
+  /** Подсказка у ближайшего ресурса (или сообщение о полном рюкзаке); null — рядом ничего нет. */
+  private resourcePrompt(): string | null {
+    const p = this.player.position;
+    const spot = this.resources.nearest(p.x, p.z, this.perception.mode);
+    if (!spot) return null;
+    return this.inventory.isFull ? 'Инвентарь заполнен' : this.collectPrompts[spot.type];
+  }
+
+  /** Подбирает ближайший ресурс. true — действие обработано (собрано или рюкзак полон). */
+  private tryCollect(): boolean {
+    const p = this.player.position;
+    const spot = this.resources.nearest(p.x, p.z, this.perception.mode);
+    if (!spot) return false;
+    if (!this.inventory.add(spot.type, 1)) {
+      this.hud.toast('Инвентарь заполнен');
+      return true;
+    }
+    this.resources.collect(spot);
+    this.hud.notify('Получено', resourceDef(spot.type).name + ' ×1');
+    this.refreshInventory();
+    this.saveNow();
+    return true;
+  }
+
+  private refreshInventory(): void {
+    this.hud.setInventory(this.inventory.rows(), this.inventory.used, this.inventory.capacity);
+  }
+
   private interact(): void {
+    // Существо, которое можно изучить, важнее ресурса; во всех остальных случаях сначала пробуем собрать.
+    const studyable =
+      this.perception.mode === 'other' && this.creatureDistance() < INTERACT_RANGE && !this.journal.has(ECHOLIS.id);
+    if (!studyable && this.tryCollect()) return;
+
     // Существо важнее кристалла, если игрок стоит рядом с ним.
     if (this.creatureDistance() < INTERACT_RANGE) {
       if (this.perception.mode !== 'other') {

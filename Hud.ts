@@ -1,5 +1,6 @@
 import type { PerceptionMode } from './Perception';
 import type { JournalRow } from './Journal';
+import type { InventoryRow } from './Inventory';
 
 function el<T extends HTMLElement>(root: HTMLElement, selector: string): T {
   const node = root.querySelector<T>(selector);
@@ -16,6 +17,7 @@ export class Hud {
   onQuality: () => void = () => {};
   onJournal: () => void = () => {};
   onNewGame: () => void = () => {};
+  onInventory: () => void = () => {};
 
   private readonly root = document.createElement('div');
   private readonly fpsEl: HTMLElement;
@@ -34,6 +36,11 @@ export class Hud {
   private readonly saveStateEl: HTMLElement;
   private readonly newGameBtn: HTMLElement;
   private readonly confirmEl: HTMLElement;
+  private readonly invBtn: HTMLElement;
+  private readonly invEl: HTMLElement;
+  private readonly invSum: HTMLElement;
+  private readonly invBar: HTMLElement;
+  private readonly invList: HTMLElement;
   private toastTimer = 0;
   private bannerTimer = 0;
   private promptText: string | null = null;
@@ -47,6 +54,7 @@ export class Hud {
       <button class="btn small quality" type="button" tabindex="-1"></button>
       <button class="btn small journal-btn" type="button" tabindex="-1">Журнал</button>
       <button class="btn small settings-btn" type="button" tabindex="-1">Настройки</button>
+      <button class="btn small inv-btn" type="button" tabindex="-1">Рюкзак</button>
       <div class="joy"><div class="knob"></div></div>
       <div class="actions">
         <button class="btn round interact" type="button" tabindex="-1">Действие</button>
@@ -59,6 +67,13 @@ export class Hud {
       <div class="journal">
         <div class="panel">
           <div class="head"><span>Журнал существ</span><button class="btn close" type="button" tabindex="-1">✕</button></div>
+          <div class="list"></div>
+        </div>
+      </div>
+      <div class="inventory">
+        <div class="panel">
+          <div class="head"><span>Рюкзак</span><button class="btn close" type="button" tabindex="-1">✕</button></div>
+          <div class="invtop"><div class="invsum"></div><div class="invbar"><i></i></div><div class="invhint">Каждая единица ресурса занимает один слот.</div></div>
           <div class="list"></div>
         </div>
       </div>
@@ -93,6 +108,11 @@ export class Hud {
     this.journalEl = el(this.root, '.journal');
     this.journalList = el(this.root, '.journal .list');
     this.settingsEl = el(this.root, '.settings');
+    this.invBtn = el(this.root, '.inv-btn');
+    this.invEl = el(this.root, '.inventory');
+    this.invSum = el(this.root, '.inventory .invsum');
+    this.invBar = el(this.root, '.inventory .invbar i');
+    this.invList = el(this.root, '.inventory .list');
     this.saveStateEl = el(this.root, '.settings .savestate');
     this.newGameBtn = el(this.root, '.settings .newgame');
     this.confirmEl = el(this.root, '.settings .confirm');
@@ -105,6 +125,11 @@ export class Hud {
     // Тап по затемнённому фону вокруг панели тоже закрывает журнал.
     this.journalEl.addEventListener('pointerdown', (e) => {
       if (e.target === this.journalEl) this.toggleJournal(false);
+    });
+    this.bind(this.invBtn, () => this.onInventory());
+    this.bind(el(this.root, '.inventory .close'), () => this.toggleInventory(false));
+    this.invEl.addEventListener('pointerdown', (e) => {
+      if (e.target === this.invEl) this.toggleInventory(false);
     });
     this.bind(el(this.root, '.settings-btn'), () => this.toggleSettings());
     this.bind(el(this.root, '.settings .close'), () => this.toggleSettings(false));
@@ -205,13 +230,61 @@ export class Hud {
 
   /** open не указан — переключить. */
   toggleJournal(open?: boolean): void {
-    this.journalEl.classList.toggle('open', open);
+    if (this.journalEl.classList.toggle('open', open)) this.closeExcept(this.journalEl);
+  }
+
+  /** open не указан — переключить. */
+  toggleInventory(open?: boolean): void {
+    if (this.invEl.classList.toggle('open', open)) this.closeExcept(this.invEl);
+  }
+
+  /** Перерисовывает рюкзак. Вызывать только при изменении данных. */
+  setInventory(rows: InventoryRow[], used: number, capacity: number): void {
+    this.invBtn.textContent = `Рюкзак ${used}/${capacity}`;
+    this.invSum.textContent = `Занято ${used} / ${capacity}`;
+    this.invSum.classList.toggle('full', used >= capacity);
+    this.invBar.style.width = Math.min(100, (used / capacity) * 100) + '%';
+
+    this.invList.textContent = '';
+    for (const r of rows) {
+      const item = document.createElement('div');
+      item.className = 'invrow' + (r.count === 0 ? ' zero' : '');
+
+      const icon = document.createElement('span');
+      icon.className = 'ico ' + r.icon;
+
+      const text = document.createElement('div');
+      text.className = 'txt';
+      const name = document.createElement('div');
+      name.className = 'name';
+      name.textContent = r.name;
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = r.rarity;
+      text.append(name, meta);
+
+      const count = document.createElement('div');
+      count.className = 'cnt';
+      count.textContent = '×' + r.count;
+
+      item.append(icon, text, count);
+      this.invList.appendChild(item);
+    }
+  }
+
+  /** Закрывает остальные панели, чтобы они не наслаивались. */
+  private closeExcept(keep: HTMLElement): void {
+    for (const panel of [this.journalEl, this.invEl, this.settingsEl]) {
+      if (panel !== keep) panel.classList.remove('open');
+    }
+    if (keep !== this.settingsEl) this.showConfirm(false);
   }
 
   /** open не указан — переключить. При закрытии подтверждение сбрасывается. */
   toggleSettings(open?: boolean): void {
     const now = this.settingsEl.classList.toggle('open', open);
-    if (!now) this.showConfirm(false);
+    if (now) this.closeExcept(this.settingsEl);
+    else this.showConfirm(false);
   }
 
   /** Строка о состоянии автосохранения в настройках. */

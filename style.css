@@ -142,3 +142,30 @@ html, body {
 .settings .confirm { display: none; }
 .settings .confirm.show { display: block; }
 .settings .confirm .row { display: flex; gap: 10px; margin-top: 10px; }
+
+/* --- Этап 4: рюкзак --- */
+.btn.small.inv-btn { top: calc(136px + env(safe-area-inset-top, 0px)); }
+.inventory {
+  inset: 0; display: none; align-items: center; justify-content: center;
+  background: rgba(5, 10, 8, 0.55); pointer-events: auto; touch-action: none;
+}
+.inventory.open { display: flex; }
+.invtop { padding: 10px 12px 0; }
+.invsum { font-weight: 700; font-size: 14px; }
+.invsum.full { color: #ffb0b0; }
+.invbar { height: 6px; margin-top: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
+.invbar i { display: block; height: 100%; width: 0; background: var(--accent); }
+.invhint { margin-top: 6px; font-size: 12px; opacity: 0.7; }
+.invrow { display: flex; align-items: center; gap: 12px; padding: 8px 10px; margin-bottom: 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.06); }
+.invrow.zero { opacity: 0.45; }
+.invrow .txt { flex: 1; }
+.invrow .name { font-size: 15px; font-weight: 700; }
+.invrow .meta { font-size: 12px; opacity: 0.75; }
+.invrow .cnt { font: 700 17px ui-monospace, monospace; }
+.ico { position: relative; flex: none; width: 30px; height: 30px; }
+.ico::before, .ico::after { content: ''; position: absolute; }
+.ico.branch::before { inset: 13px 0; background: #8a5f3a; border-radius: 2px; transform: rotate(-35deg); }
+.ico.branch::after { inset: 13px 3px; background: #a77a4d; border-radius: 2px; transform: rotate(25deg); }
+.ico.crystal::before { inset: 0 6px; background: #8ffcff; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.ico.mushroom::before { inset: 3px 2px 13px; background: #66ffcc; border-radius: 50% 50% 20% 20%; }
+.ico.mushroom::after { inset: 16px 11px 1px; background: #b8f5e0; border-radius: 2px; }

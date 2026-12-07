@@ -1,12 +1,22 @@
 import type { PerceptionMode } from './Perception';
 import type { SaveBackend } from './SaveStorage';
+import { DEFAULT_INVENTORY_CAPACITY } from './ResourceTypes';
 
 /** Текущая версия формата. Менять при любом несовместимом изменении SaveData и добавлять шаг в migrate(). */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 const SLOT_MAIN = 'save';
 /** Сюда уезжает сохранение, которое не удалось прочитать, чтобы автосохранение его не затёрло молча. */
 const SLOT_REJECTED = 'save.rejected';
+
+/** Инвентарь и собранные объекты мира. */
+export interface InventorySave {
+  capacity: number;
+  /** Количество каждого ресурса по его типу. */
+  counts: Record<string, number>;
+  /** id уже собранных объектов в мире. */
+  collected: string[];
+}
 
 /** То, что хранится в сохранении. Только данные, никаких объектов three.js. */
 export interface SaveData {
@@ -17,6 +27,7 @@ export interface SaveData {
   perception: PerceptionMode;
   /** id открытых существ. */
   creatures: string[];
+  inventory: InventorySave;
 }
 
 export type LoadResult =
@@ -29,6 +40,9 @@ type ParseResult = { ok: true; data: SaveData } | { ok: false; reason: string };
 
 const MAX_COORD = 1000; // защита от мусора; реальные границы мира ограничивает сам Player
 const MAX_CREATURES = 1000;
+const MAX_CAPACITY = 1000;
+const MAX_COLLECTED = 5000;
+const MAX_RESOURCE_KINDS = 50;
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -39,11 +53,40 @@ function isCoord(v: unknown): v is number {
 }
 
 /**
- * Приводит сохранение старого формата к текущему. Сейчас формат один (v1), поэтому шагов нет.
- * При появлении v2 добавить сюда: `if (obj.version === 1) obj = { ...obj, version: 2, newField: ... }`.
+ * Приводит сохранение старого формата к текущему, шаг за шагом (v1 → v2 → ...).
+ * v1 → v2: добавлен инвентарь. Существа, позиция и восприятие переходят без изменений.
+ * При появлении v3 добавить сюда ещё один `if (o.version === 2) { ... }`.
  */
 function migrate(obj: Record<string, unknown>): Record<string, unknown> {
-  return obj;
+  let o = obj;
+  if (o.version === 1) {
+    o = { ...o, version: 2, inventory: { capacity: DEFAULT_INVENTORY_CAPACITY, counts: {}, collected: [] } };
+  }
+  return o;
+}
+
+function parseInventory(v: unknown): InventorySave | null {
+  if (!isRecord(v)) return null;
+  const cap = v.capacity;
+  if (typeof cap !== 'number' || !Number.isInteger(cap) || cap < 1 || cap > MAX_CAPACITY) return null;
+
+  const counts = v.counts;
+  if (!isRecord(counts)) return null;
+  const entries = Object.entries(counts);
+  if (entries.length > MAX_RESOURCE_KINDS) return null;
+  for (const [, n] of entries) {
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > MAX_CAPACITY) return null;
+  }
+
+  const collected = v.collected;
+  if (!Array.isArray(collected) || collected.length > MAX_COLLECTED || !collected.every((c) => typeof c === 'string')) {
+    return null;
+  }
+  return {
+    capacity: cap,
+    counts: Object.fromEntries(entries as [string, number][]),
+    collected: [...new Set(collected as string[])],
+  };
 }
 
 /** Разбор и проверка сохранения. Не бросает исключений. */
@@ -73,6 +116,9 @@ export function parseSave(raw: string): ParseResult {
     return { ok: false, reason: 'неверный список существ' };
   }
 
+  const inventory = parseInventory(obj.inventory);
+  if (!inventory) return { ok: false, reason: 'неверный инвентарь' };
+
   return {
     ok: true,
     data: {
@@ -81,6 +127,7 @@ export function parseSave(raw: string): ParseResult {
       player: { x: player.x, z: player.z },
       perception: obj.perception,
       creatures: [...new Set(list as string[])],
+      inventory,
     },
   };
 }

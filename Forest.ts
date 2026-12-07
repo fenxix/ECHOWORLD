@@ -7,6 +7,11 @@ export interface Collider {
   r: number;
 }
 
+export interface TreeSpot extends Collider {
+  /** Крупное дерево (рядом растут светогрибы). */
+  big: boolean;
+}
+
 export const GRASS_MAX = 1600;
 
 function rng(seed: number): () => number {
@@ -36,6 +41,9 @@ function finish(mesh: THREE.InstancedMesh): void {
 export class Forest {
   readonly group = new THREE.Group();
   readonly colliders: Collider[] = [];
+  /** Деревья и камни отдельно (для раскладки ресурсов); те же круги лежат и в colliders. */
+  readonly trees: TreeSpot[] = [];
+  readonly rocks: Collider[] = [];
   private readonly grass: THREE.InstancedMesh;
 
   constructor() {
@@ -84,6 +92,7 @@ export class Forest {
       crownA.setColorAt(n, col);
       crownB.setColorAt(n, col);
       this.colliders.push({ x, z, r: 0.45 * sc });
+      this.trees.push({ x, z, r: 0.45 * sc, big });
       n++;
     }
     trunks.count = n;
@@ -118,6 +127,7 @@ export class Forest {
       col.setHSL(0.1, 0.05, 0.35 + rand() * 0.2);
       rocks.setColorAt(rn, col);
       this.colliders.push({ x, z, r });
+      this.rocks.push({ x, z, r });
       rn++;
     }
     rocks.count = rn;
