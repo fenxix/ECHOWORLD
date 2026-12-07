@@ -1,0 +1,160 @@
+import * as THREE from 'three';
+import { createTerrain, heightAt } from './terrain';
+
+export interface Collider {
+  x: number;
+  z: number;
+  r: number;
+}
+
+export const GRASS_MAX = 1600;
+
+function rng(seed: number): () => number {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Делает геометрию граненой (плоские нормали). */
+function faceted(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const n = g.toNonIndexed();
+  g.dispose();
+  n.computeVertexNormals();
+  return n;
+}
+
+function finish(mesh: THREE.InstancedMesh): void {
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.frustumCulled = false;
+}
+
+/** Лесная локация: рельеф, деревья, камни, трава. Всё повторяющееся — через InstancedMesh. */
+export class Forest {
+  readonly group = new THREE.Group();
+  readonly colliders: Collider[] = [];
+  private readonly grass: THREE.InstancedMesh;
+
+  constructor() {
+    const rand = rng(1337);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const p = new THREE.Vector3();
+    const s = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0);
+    const euler = new THREE.Euler();
+    const col = new THREE.Color();
+
+    this.group.add(createTerrain());
+
+    // --- Деревья: ствол + две кроны, 3 draw call на все деревья ---
+    const TREES = 70;
+    const leafMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const trunks = new THREE.InstancedMesh(
+      faceted(new THREE.CylinderGeometry(0.25, 0.42, 3, 6).translate(0, 1.5, 0)),
+      new THREE.MeshLambertMaterial({ color: 0x5b4030 }),
+      TREES,
+    );
+    const crownA = new THREE.InstancedMesh(
+      faceted(new THREE.ConeGeometry(2.1, 3.6, 7).translate(0, 3.6, 0)), leafMat, TREES);
+    const crownB = new THREE.InstancedMesh(
+      faceted(new THREE.ConeGeometry(1.5, 3.0, 7).translate(0, 5.3, 0)), leafMat, TREES);
+
+    let n = 0;
+    for (let tries = 0; n < TREES && tries < 2000; tries++) {
+      const a = rand() * Math.PI * 2;
+      const d = 8 + Math.sqrt(rand()) * 80; // у точки старта — поляна
+      const x = Math.cos(a) * d;
+      const z = Math.sin(a) * d;
+      if (this.colliders.some((c) => Math.hypot(c.x - x, c.z - z) < 3.5)) continue;
+
+      const big = rand() < 0.15;
+      const sc = big ? 1.7 + rand() * 0.5 : 0.8 + rand() * 0.7;
+      q.setFromAxisAngle(up, rand() * Math.PI * 2);
+      p.set(x, heightAt(x, z) - 0.15, z);
+      s.set(sc, sc * (0.9 + rand() * 0.3), sc);
+      m.compose(p, q, s);
+      trunks.setMatrixAt(n, m);
+      crownA.setMatrixAt(n, m);
+      crownB.setMatrixAt(n, m);
+      col.setHSL(0.3 + rand() * 0.08, 0.45, 0.2 + rand() * 0.1);
+      crownA.setColorAt(n, col);
+      crownB.setColorAt(n, col);
+      this.colliders.push({ x, z, r: 0.45 * sc });
+      n++;
+    }
+    trunks.count = n;
+    crownA.count = n;
+    crownB.count = n;
+    [trunks, crownA, crownB].forEach(finish);
+
+    // --- Камни ---
+    const ROCKS = 36;
+    const rocks = new THREE.InstancedMesh(
+      new THREE.IcosahedronGeometry(1, 0),
+      new THREE.MeshLambertMaterial({ color: 0xffffff }),
+      ROCKS,
+    );
+    let rn = 0;
+    for (let tries = 0; rn < ROCKS && tries < 1000; tries++) {
+      const a = rand() * Math.PI * 2;
+      const d = 4 + Math.sqrt(rand()) * 85;
+      const x = Math.cos(a) * d;
+      const z = Math.sin(a) * d;
+      const sx = 0.6 + rand() * 1.4;
+      const sy = 0.4 + rand() * 0.8;
+      const sz = 0.6 + rand() * 1.4;
+      const r = 0.8 * Math.max(sx, sz);
+      if (this.colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + r + 0.5)) continue;
+
+      q.setFromAxisAngle(up, rand() * Math.PI * 2);
+      p.set(x, heightAt(x, z) + sy * 0.25, z);
+      s.set(sx, sy, sz);
+      m.compose(p, q, s);
+      rocks.setMatrixAt(rn, m);
+      col.setHSL(0.1, 0.05, 0.35 + rand() * 0.2);
+      rocks.setColorAt(rn, col);
+      this.colliders.push({ x, z, r });
+      rn++;
+    }
+    rocks.count = rn;
+    finish(rocks);
+
+    // --- Трава: пучки по 8 травинок, количество зависит от качества ---
+    this.grass = new THREE.InstancedMesh(
+      faceted(new THREE.ConeGeometry(0.07, 0.8, 3).translate(0, 0.4, 0)),
+      new THREE.MeshLambertMaterial({ color: 0xffffff }),
+      GRASS_MAX,
+    );
+    let g = 0;
+    while (g < GRASS_MAX) {
+      const a = rand() * Math.PI * 2;
+      const d = Math.sqrt(rand()) * 78;
+      const cx = Math.cos(a) * d;
+      const cz = Math.sin(a) * d;
+      for (let k = 0; k < 8 && g < GRASS_MAX; k++) {
+        const x = cx + (rand() - 0.5) * 1.4;
+        const z = cz + (rand() - 0.5) * 1.4;
+        q.setFromEuler(euler.set((rand() - 0.5) * 0.4, rand() * Math.PI * 2, (rand() - 0.5) * 0.4));
+        p.set(x, heightAt(x, z), z);
+        s.set(1, 0.7 + rand() * 1.1, 1);
+        m.compose(p, q, s);
+        this.grass.setMatrixAt(g, m);
+        col.setHSL(0.25 + rand() * 0.1, 0.5, 0.28 + rand() * 0.15);
+        this.grass.setColorAt(g, col);
+        g++;
+      }
+    }
+    finish(this.grass);
+
+    this.group.add(trunks, crownA, crownB, rocks, this.grass);
+  }
+
+  /** Сколько травинок рисовать (переключатель качества). */
+  setGrassCount(count: number): void {
+    this.grass.count = Math.min(count, GRASS_MAX);
+  }
+}

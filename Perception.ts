@@ -1,0 +1,80 @@
+import * as THREE from 'three';
+
+export type PerceptionMode = 'normal' | 'other';
+
+/** Слой, который видно только в Ином восприятии. Одна сцена, без дублей. */
+export const OTHER_LAYER = 1;
+
+interface Look {
+  bg: THREE.Color;
+  density: number;
+  sky: THREE.Color;
+  ground: THREE.Color;
+  hemi: number;
+  sun: THREE.Color;
+  sunI: number;
+}
+
+const look = (bg: number, density: number, sky: number, ground: number, hemi: number, sun: number, sunI: number): Look => ({
+  bg: new THREE.Color(bg),
+  density,
+  sky: new THREE.Color(sky),
+  ground: new THREE.Color(ground),
+  hemi,
+  sun: new THREE.Color(sun),
+  sunI,
+});
+
+const NORMAL = look(0x8fb09f, 0.028, 0xe3f4e8, 0x3c4a2e, 1.0, 0xfff0cc, 1.1);
+const OTHER = look(0x2b1f55, 0.034, 0x9a88ff, 0x1a1236, 0.9, 0x7ff0ff, 0.7);
+
+/**
+ * Переключает восприятие: включает/выключает слой камеры и плавно меняет
+ * цвет тумана и света. Пересчёт идёт только во время перехода (~0.7 c).
+ */
+export class Perception {
+  mode: PerceptionMode = 'normal';
+  onChange: (mode: PerceptionMode) => void = () => {};
+
+  private readonly bg = new THREE.Color();
+  private t = 0;
+  private goal = 0;
+
+  constructor(
+    scene: THREE.Scene,
+    private readonly fog: THREE.FogExp2,
+    private readonly camera: THREE.Camera,
+    private readonly hemi: THREE.HemisphereLight,
+    private readonly sun: THREE.DirectionalLight,
+  ) {
+    scene.background = this.bg;
+    this.apply();
+  }
+
+  toggle(): void {
+    this.mode = this.mode === 'normal' ? 'other' : 'normal';
+    this.goal = this.mode === 'other' ? 1 : 0;
+    if (this.mode === 'other') this.camera.layers.enable(OTHER_LAYER);
+    else this.camera.layers.disable(OTHER_LAYER);
+    this.onChange(this.mode);
+  }
+
+  update(dt: number): void {
+    if (this.t === this.goal) return;
+    const step = dt / 0.7;
+    this.t = this.t < this.goal ? Math.min(this.goal, this.t + step) : Math.max(this.goal, this.t - step);
+    this.apply();
+  }
+
+  private apply(): void {
+    const k = this.t * this.t * (3 - 2 * this.t);
+    this.bg.lerpColors(NORMAL.bg, OTHER.bg, k);
+    this.fog.color.copy(this.bg);
+    this.fog.density = THREE.MathUtils.lerp(NORMAL.density, OTHER.density, k);
+    this.hemi.color.lerpColors(NORMAL.sky, OTHER.sky, k);
+    this.hemi.groundColor.lerpColors(NORMAL.ground, OTHER.ground, k);
+    this.hemi.intensity = THREE.MathUtils.lerp(NORMAL.hemi, OTHER.hemi, k);
+    this.sun.color.lerpColors(NORMAL.sun, OTHER.sun, k);
+    this.sun.intensity = THREE.MathUtils.lerp(NORMAL.sunI, OTHER.sunI, k);
+  }
+}

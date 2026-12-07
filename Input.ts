@@ -1,0 +1,73 @@
+import type { Hud } from './Hud';
+
+/** Клавиатура + мышь + касания. Джойстик читаем из Hud. */
+export class Input {
+  /** Накопленный сдвиг камеры (px). Камера обнуляет после чтения. */
+  lookDX = 0;
+  lookDY = 0;
+  zoom = 0;
+  onPerception: () => void = () => {};
+  onInteract: () => void = () => {};
+
+  private readonly keys = new Set<string>();
+  private readonly out = { x: 0, y: 0 };
+  private camPointer = -1;
+  private lastX = 0;
+  private lastY = 0;
+
+  constructor(canvas: HTMLCanvasElement, private readonly hud: Hud) {
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      this.keys.add(e.code);
+      if (e.code === 'KeyQ') this.onPerception();
+      if (e.code === 'KeyE') this.onInteract();
+    });
+    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    window.addEventListener('blur', () => this.keys.clear());
+
+    // Поворот камеры: перетаскивание пальцем или мышью по свободной части экрана.
+    canvas.addEventListener('pointerdown', (e) => {
+      if (this.camPointer !== -1) return;
+      this.camPointer = e.pointerId;
+      this.lastX = e.clientX;
+      this.lastY = e.clientY;
+      canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== this.camPointer) return;
+      this.lookDX += e.clientX - this.lastX;
+      this.lookDY += e.clientY - this.lastY;
+      this.lastX = e.clientX;
+      this.lastY = e.clientY;
+    });
+    const end = (e: PointerEvent): void => {
+      if (e.pointerId === this.camPointer) this.camPointer = -1;
+    };
+    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointercancel', end);
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      this.zoom += e.deltaY;
+    }, { passive: false });
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  /** Направление движения: x вправо, y вперёд, длина не больше 1. */
+  getMove(): { x: number; y: number } {
+    const k = this.keys;
+    let x = this.hud.joy.x;
+    let y = this.hud.joy.y;
+    if (k.has('KeyD') || k.has('ArrowRight')) x += 1;
+    if (k.has('KeyA') || k.has('ArrowLeft')) x -= 1;
+    if (k.has('KeyW') || k.has('ArrowUp')) y += 1;
+    if (k.has('KeyS') || k.has('ArrowDown')) y -= 1;
+    const len = Math.hypot(x, y);
+    if (len > 1) {
+      x /= len;
+      y /= len;
+    }
+    this.out.x = x;
+    this.out.y = y;
+    return this.out;
+  }
+}
