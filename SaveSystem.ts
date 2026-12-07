@@ -1,0 +1,131 @@
+import type { PerceptionMode } from './Perception';
+import type { SaveBackend } from './SaveStorage';
+
+/** Текущая версия формата. Менять при любом несовместимом изменении SaveData и добавлять шаг в migrate(). */
+export const SAVE_VERSION = 1;
+
+const SLOT_MAIN = 'save';
+/** Сюда уезжает сохранение, которое не удалось прочитать, чтобы автосохранение его не затёрло молча. */
+const SLOT_REJECTED = 'save.rejected';
+
+/** То, что хранится в сохранении. Только данные, никаких объектов three.js. */
+export interface SaveData {
+  version: number;
+  /** Время записи, мс с 1970 года (для отладки). */
+  savedAt: number;
+  player: { x: number; z: number };
+  perception: PerceptionMode;
+  /** id открытых существ. */
+  creatures: string[];
+}
+
+export type LoadResult =
+  | { status: 'none' }
+  | { status: 'loaded'; data: SaveData }
+  | { status: 'invalid'; reason: string }
+  | { status: 'unavailable' };
+
+type ParseResult = { ok: true; data: SaveData } | { ok: false; reason: string };
+
+const MAX_COORD = 1000; // защита от мусора; реальные границы мира ограничивает сам Player
+const MAX_CREATURES = 1000;
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function isCoord(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= MAX_COORD;
+}
+
+/**
+ * Приводит сохранение старого формата к текущему. Сейчас формат один (v1), поэтому шагов нет.
+ * При появлении v2 добавить сюда: `if (obj.version === 1) obj = { ...obj, version: 2, newField: ... }`.
+ */
+function migrate(obj: Record<string, unknown>): Record<string, unknown> {
+  return obj;
+}
+
+/** Разбор и проверка сохранения. Не бросает исключений. */
+export function parseSave(raw: string): ParseResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { ok: false, reason: 'не JSON' };
+  }
+  if (!isRecord(parsed)) return { ok: false, reason: 'неверная структура' };
+
+  const v = parsed.version;
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) return { ok: false, reason: 'нет версии' };
+  if (v > SAVE_VERSION) return { ok: false, reason: 'сохранение из более новой версии игры' };
+
+  const obj = migrate(parsed);
+  const player = obj.player;
+  if (!isRecord(player) || !isCoord(player.x) || !isCoord(player.z)) {
+    return { ok: false, reason: 'неверная позиция игрока' };
+  }
+  if (obj.perception !== 'normal' && obj.perception !== 'other') {
+    return { ok: false, reason: 'неверное восприятие' };
+  }
+  const list = obj.creatures;
+  if (!Array.isArray(list) || list.length > MAX_CREATURES || !list.every((c) => typeof c === 'string')) {
+    return { ok: false, reason: 'неверный список существ' };
+  }
+
+  return {
+    ok: true,
+    data: {
+      version: SAVE_VERSION,
+      savedAt: typeof obj.savedAt === 'number' && Number.isFinite(obj.savedAt) ? obj.savedAt : 0,
+      player: { x: player.x, z: player.z },
+      perception: obj.perception,
+      creatures: [...new Set(list as string[])],
+    },
+  };
+}
+
+/** Читает и пишет SaveData через любой SaveBackend. Ошибки хранилища наружу не выбрасывает. */
+export class SaveManager {
+  constructor(private readonly backend: SaveBackend) {}
+
+  /** false — сохранение между запусками невозможно. */
+  get persistent(): boolean {
+    return this.backend.persistent;
+  }
+
+  load(): LoadResult {
+    let raw: string | null;
+    try {
+      raw = this.backend.read(SLOT_MAIN);
+    } catch {
+      return { status: 'unavailable' };
+    }
+    if (raw === null) return { status: 'none' };
+
+    const res = parseSave(raw);
+    if (res.ok) return { status: 'loaded', data: res.data };
+
+    // Не удаляем непонятное сохранение, а откладываем в сторону: игра стартует с нуля,
+    // а данные можно достать вручную (или они вернутся после обновления игры).
+    this.backend.write(SLOT_REJECTED, raw);
+    this.backend.remove(SLOT_MAIN);
+    return { status: 'invalid', reason: res.reason };
+  }
+
+  /** true — записано. При ошибке прежнее сохранение остаётся нетронутым. */
+  save(data: SaveData): boolean {
+    try {
+      return this.backend.write(SLOT_MAIN, JSON.stringify(data));
+    } catch {
+      return false;
+    }
+  }
+
+  /** Удаляет только данные ECHO WORLDS. true — всё удалено. */
+  clear(): boolean {
+    const a = this.backend.remove(SLOT_MAIN);
+    const b = this.backend.remove(SLOT_REJECTED);
+    return a && b;
+  }
+}

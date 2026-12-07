@@ -59,6 +59,16 @@ export class Perception {
     this.onChange(this.mode);
   }
 
+  /** Мгновенно включает режим без анимации перехода (загрузка сохранения). */
+  restore(mode: PerceptionMode): void {
+    this.mode = mode;
+    this.goal = this.t = mode === 'other' ? 1 : 0;
+    if (mode === 'other') this.camera.layers.enable(OTHER_LAYER);
+    else this.camera.layers.disable(OTHER_LAYER);
+    this.apply();
+    this.onChange(mode);
+  }
+
   update(dt: number): void {
     if (this.t === this.goal) return;
     const step = dt / 0.7;

@@ -52,6 +52,18 @@ export class Player {
     return this.group.position;
   }
 
+  /** Ставит игрока в точку (загрузка сохранения): гасит скорость, учитывает коллизии и рельеф. */
+  teleport(x: number, z: number): void {
+    const p = this.group.position;
+    p.x = x;
+    p.z = z;
+    this.vx = 0;
+    this.vz = 0;
+    this.curSpeed = 0;
+    this.collide(p);
+    p.y = heightAt(p.x, p.z);
+  }
+
   /** Текущая скорость, м/с. */
   get speed(): number {
     return this.curSpeed;

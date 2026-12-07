@@ -9,6 +9,8 @@ import { EchoCrystal } from './EchoCrystal';
 import { Creature } from './Creature';
 import { Traces } from './Traces';
 import { Journal, ECHOLIS } from './Journal';
+import { SaveManager, SAVE_VERSION, type SaveData } from './SaveSystem';
+import { createDefaultBackend } from './SaveStorage';
 
 type Quality = 'low' | 'medium' | 'high';
 
@@ -23,6 +25,8 @@ const ORDER: Quality[] = ['low', 'medium', 'high'];
 const INTERACT_RANGE = 3.8; // с какого расстояния можно начать изучение, м
 const STUDY_BREAK = 6; // дальше этого изучение прерывается, м
 const STUDY_TIME = 3; // длительность изучения, с
+const SAVE_INTERVAL = 10; // как часто сохранять позицию, с
+const SAVE_MIN_MOVE = 0.25; // сдвиг, меньше которого позицию не пересохраняем, м
 
 function loadQuality(): Quality {
   try {
@@ -44,6 +48,7 @@ export class Game {
   private readonly creature = new Creature(this.forest.colliders);
   private readonly traces = new Traces(this.creature);
   private readonly journal = new Journal();
+  private readonly saves = new SaveManager(createDefaultBackend());
   private readonly player: Player;
   private readonly rig: CameraRig;
   private readonly input: Input;
@@ -58,6 +63,12 @@ export class Game {
   private fpsTime = 0;
   private studying = false;
   private studyProgress = 0;
+  private saveTimer = 0;
+  private savedX = 0;
+  private savedZ = 0;
+  private saveDirty = false; // последняя запись не удалась или есть несохранённые изменения
+  private saveErrorShown = false;
+  private resetting = false; // идёт сброс прогресса: больше ничего не записываем
 
   constructor(container: HTMLElement) {
     // Без сглаживания, без теней, без альфы — всё ради скорости на Android.
@@ -81,10 +92,10 @@ export class Game {
     this.input = new Input(this.renderer.domElement, this.hud);
     this.perception = new Perception(this.scene, fog, this.camera, hemi, sun);
 
-    this.input.onPerception = () => this.perception.toggle();
+    this.input.onPerception = () => this.togglePerception();
     this.input.onInteract = () => this.interact();
     this.input.onJournal = () => this.hud.toggleJournal();
-    this.hud.onPerception = () => this.perception.toggle();
+    this.hud.onPerception = () => this.togglePerception();
     this.hud.onInteract = () => this.interact();
     this.hud.onJournal = () => this.hud.toggleJournal();
     this.hud.onQuality = () => {
@@ -98,6 +109,21 @@ export class Game {
     };
     this.perception.onChange = (mode) => this.hud.setMode(mode);
     this.hud.setJournal(this.journal.rows());
+    this.hud.onNewGame = () => this.startNewGame();
+    this.hud.setSaveStatus(this.saves.persistent);
+
+    this.loadProgress();
+    this.savedX = this.player.position.x;
+    this.savedZ = this.player.position.z;
+
+    // Запись при уходе со страницы. На телефонах надёжнее всего visibilitychange/pagehide,
+    // beforeunload — на всякий случай для десктопа.
+    const flush = (): void => this.saveIfChanged();
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flush();
+    });
 
     window.addEventListener('resize', () => this.resize());
     this.applyQuality();
@@ -132,6 +158,13 @@ export class Game {
     this.traces.update(dt, time, other, this.player.position);
     this.updateStudy(dt, other);
     if (other) this.crystal.update(time);
+
+    // Автосохранение позиции: раз в SAVE_INTERVAL секунд и только если игрок сдвинулся.
+    this.saveTimer += Math.min(raw, 1);
+    if (this.saveTimer >= SAVE_INTERVAL) {
+      this.saveTimer = 0;
+      this.saveIfChanged();
+    }
 
     this.renderer.render(this.scene, this.camera);
   };
@@ -184,7 +217,71 @@ export class Game {
     if (this.journal.add(ECHOLIS.id)) {
       this.hud.setJournal(this.journal.rows());
       this.hud.notify('Открыто новое существо', ECHOLIS.name);
+      this.saveNow();
     }
+  }
+
+  private togglePerception(): void {
+    this.perception.toggle();
+    this.saveNow();
+  }
+
+  private snapshot(): SaveData {
+    const p = this.player.position;
+    return {
+      version: SAVE_VERSION,
+      savedAt: Date.now(),
+      player: { x: p.x, z: p.z },
+      perception: this.perception.mode,
+      creatures: this.journal.ids(),
+    };
+  }
+
+  private saveNow(): void {
+    if (this.resetting) return;
+    const ok = this.saves.save(this.snapshot());
+    this.saveDirty = !ok;
+    this.saveTimer = 0;
+    if (ok) {
+      this.savedX = this.player.position.x;
+      this.savedZ = this.player.position.z;
+      this.saveErrorShown = false;
+    } else if (this.saves.persistent && !this.saveErrorShown) {
+      this.saveErrorShown = true;
+      this.hud.toast('Не удалось сохранить прогресс');
+    }
+  }
+
+  /** Пишет только если что-то изменилось: игрок заметно сдвинулся или прошлая запись не удалась. */
+  private saveIfChanged(): void {
+    const p = this.player.position;
+    const moved = Math.hypot(p.x - this.savedX, p.z - this.savedZ) > SAVE_MIN_MOVE;
+    if (this.saveDirty || moved) this.saveNow();
+  }
+
+  private loadProgress(): void {
+    const res = this.saves.load();
+    if (res.status === 'loaded') {
+      const d = res.data;
+      this.journal.restore(d.creatures);
+      this.player.teleport(d.player.x, d.player.z);
+      if (d.perception !== this.perception.mode) this.perception.restore(d.perception);
+      this.hud.setJournal(this.journal.rows());
+      this.hud.toast('Прогресс загружен');
+    } else if (res.status === 'invalid') {
+      console.warn('ECHO WORLDS: сохранение отклонено —', res.reason);
+      this.hud.toast('Сохранение повреждено или устарело. Начата новая игра');
+    }
+  }
+
+  /** Удаляет только сохранение ECHO WORLDS и перезапускает страницу с чистого состояния. */
+  private startNewGame(): void {
+    if (!this.saves.clear()) {
+      this.hud.toast('Не удалось удалить сохранение');
+      return;
+    }
+    this.resetting = true; // иначе pagehide при перезагрузке сразу записал бы старый прогресс
+    window.location.reload();
   }
 
   private interact(): void {

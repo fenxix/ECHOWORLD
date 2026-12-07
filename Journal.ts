@@ -31,7 +31,7 @@ export const ECHOLIS: CreatureInfo = {
 /** Пока одно существо, но список уже готов к добавлению новых. */
 const ALL: CreatureInfo[] = [ECHOLIS];
 
-/** Журнал существ: что уже открыто. Пока хранится только на время сессии. */
+/** Журнал существ: что уже открыто. Сохраняет и загружает SaveSystem через ids()/restore(). */
 export class Journal {
   private readonly found = new Set<string>();
 
@@ -44,6 +44,19 @@ export class Journal {
     if (this.found.has(id)) return false;
     this.found.add(id);
     return true;
+  }
+
+  /** id открытых существ — для сохранения. */
+  ids(): string[] {
+    return [...this.found];
+  }
+
+  /** Загружает открытых существ из сохранения; неизвестные id (удалённые из игры) пропускает. */
+  restore(ids: readonly string[]): void {
+    this.found.clear();
+    for (const id of ids) {
+      if (ALL.some((c) => c.id === id)) this.found.add(id);
+    }
   }
 
   rows(): JournalRow[] {

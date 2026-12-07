@@ -15,6 +15,7 @@ export class Hud {
   onInteract: () => void = () => {};
   onQuality: () => void = () => {};
   onJournal: () => void = () => {};
+  onNewGame: () => void = () => {};
 
   private readonly root = document.createElement('div');
   private readonly fpsEl: HTMLElement;
@@ -29,6 +30,10 @@ export class Hud {
   private readonly bannerText: HTMLElement;
   private readonly journalEl: HTMLElement;
   private readonly journalList: HTMLElement;
+  private readonly settingsEl: HTMLElement;
+  private readonly saveStateEl: HTMLElement;
+  private readonly newGameBtn: HTMLElement;
+  private readonly confirmEl: HTMLElement;
   private toastTimer = 0;
   private bannerTimer = 0;
   private promptText: string | null = null;
@@ -41,6 +46,7 @@ export class Hud {
       <div class="mode"></div>
       <button class="btn small quality" type="button" tabindex="-1"></button>
       <button class="btn small journal-btn" type="button" tabindex="-1">Журнал</button>
+      <button class="btn small settings-btn" type="button" tabindex="-1">Настройки</button>
       <div class="joy"><div class="knob"></div></div>
       <div class="actions">
         <button class="btn round interact" type="button" tabindex="-1">Действие</button>
@@ -54,6 +60,22 @@ export class Hud {
         <div class="panel">
           <div class="head"><span>Журнал существ</span><button class="btn close" type="button" tabindex="-1">✕</button></div>
           <div class="list"></div>
+        </div>
+      </div>
+      <div class="settings">
+        <div class="panel">
+          <div class="head"><span>Настройки</span><button class="btn close" type="button" tabindex="-1">✕</button></div>
+          <div class="body">
+            <div class="savestate"></div>
+            <button class="btn danger newgame" type="button" tabindex="-1">Начать новую игру</button>
+            <div class="confirm">
+              <div>Удалить весь прогресс ECHO WORLDS? Это нельзя отменить.</div>
+              <div class="row">
+                <button class="btn danger yes" type="button" tabindex="-1">Да, удалить</button>
+                <button class="btn no" type="button" tabindex="-1">Отмена</button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>`;
     document.body.appendChild(this.root);
@@ -70,6 +92,10 @@ export class Hud {
     this.bannerText = el(this.root, '.banner span');
     this.journalEl = el(this.root, '.journal');
     this.journalList = el(this.root, '.journal .list');
+    this.settingsEl = el(this.root, '.settings');
+    this.saveStateEl = el(this.root, '.settings .savestate');
+    this.newGameBtn = el(this.root, '.settings .newgame');
+    this.confirmEl = el(this.root, '.settings .confirm');
 
     this.bind(this.qualityEl, () => this.onQuality());
     this.bind(el(this.root, '.interact'), () => this.onInteract());
@@ -79,6 +105,18 @@ export class Hud {
     // Тап по затемнённому фону вокруг панели тоже закрывает журнал.
     this.journalEl.addEventListener('pointerdown', (e) => {
       if (e.target === this.journalEl) this.toggleJournal(false);
+    });
+    this.bind(el(this.root, '.settings-btn'), () => this.toggleSettings());
+    this.bind(el(this.root, '.settings .close'), () => this.toggleSettings(false));
+    this.settingsEl.addEventListener('pointerdown', (e) => {
+      if (e.target === this.settingsEl) this.toggleSettings(false);
+    });
+    // Удаление в два шага: сначала подтверждение, и только потом onNewGame.
+    this.bind(this.newGameBtn, () => this.showConfirm(true));
+    this.bind(el(this.root, '.settings .no'), () => this.showConfirm(false));
+    this.bind(el(this.root, '.settings .yes'), () => {
+      this.showConfirm(false);
+      this.onNewGame();
     });
     this.setupJoystick(el(this.root, '.joy'), el(this.root, '.knob'));
     this.setMode('normal');
@@ -168,6 +206,24 @@ export class Hud {
   /** open не указан — переключить. */
   toggleJournal(open?: boolean): void {
     this.journalEl.classList.toggle('open', open);
+  }
+
+  /** open не указан — переключить. При закрытии подтверждение сбрасывается. */
+  toggleSettings(open?: boolean): void {
+    const now = this.settingsEl.classList.toggle('open', open);
+    if (!now) this.showConfirm(false);
+  }
+
+  /** Строка о состоянии автосохранения в настройках. */
+  setSaveStatus(persistent: boolean): void {
+    this.saveStateEl.textContent = persistent
+      ? 'Автосохранение включено.'
+      : 'Автосохранение недоступно: браузер не разрешает хранить данные. Прогресс пропадёт после закрытия страницы.';
+  }
+
+  private showConfirm(show: boolean): void {
+    this.confirmEl.classList.toggle('show', show);
+    this.newGameBtn.classList.toggle('hidden', show);
   }
 
   private bind(button: HTMLElement, fn: () => void): void {

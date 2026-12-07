@@ -127,3 +127,18 @@ html, body {
 .entry .chip { display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 999px; font-size: 12px; border: 1px solid rgba(255, 255, 255, 0.3); }
 .entry.found .chip { border-color: var(--accent); color: var(--accent); }
 .entry .note { margin-top: 6px; opacity: 0.8; }
+
+/* --- Этап 3: настройки и сохранение --- */
+.btn.small.settings-btn { top: calc(94px + env(safe-area-inset-top, 0px)); }
+.settings {
+  inset: 0; display: none; align-items: center; justify-content: center;
+  background: rgba(5, 10, 8, 0.55); pointer-events: auto; touch-action: none;
+}
+.settings.open { display: flex; }
+.panel .body { padding: 12px; font-size: 13px; line-height: 1.4; }
+.panel .savestate { margin-bottom: 12px; opacity: 0.85; }
+.btn.danger { border-color: #e08a8a; color: #ffd6d6; }
+.btn.hidden { display: none; }
+.settings .confirm { display: none; }
+.settings .confirm.show { display: block; }
+.settings .confirm .row { display: flex; gap: 10px; margin-top: 10px; }
