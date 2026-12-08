@@ -1,6 +1,7 @@
 import type { PerceptionMode } from './Perception';
 import type { JournalRow } from './Journal';
 import type { InventoryRow } from './Inventory';
+import type { DeviceId, DeviceRow, IngredientRow } from './LabTypes';
 
 function el<T extends HTMLElement>(root: HTMLElement, selector: string): T {
   const node = root.querySelector<T>(selector);
@@ -8,7 +9,7 @@ function el<T extends HTMLElement>(root: HTMLElement, selector: string): T {
   return node;
 }
 
-/** Игровой интерфейс: FPS, индикатор восприятия, кнопки, джойстик, подсказки, журнал. */
+/** Игровой интерфейс: FPS, индикатор восприятия, кнопки, джойстик, подсказки, быстрый инвентарь, панели. */
 export class Hud {
   /** Значение джойстика: x вправо, y вперёд, от -1 до 1. */
   readonly joy = { x: 0, y: 0 };
@@ -18,6 +19,9 @@ export class Hud {
   onJournal: () => void = () => {};
   onNewGame: () => void = () => {};
   onInventory: () => void = () => {};
+  onDeviceAction: (id: DeviceId) => void = () => {};
+  /** Сюда LabPanel строит окно лаборатории. */
+  readonly labRoot: HTMLElement;
 
   private readonly root = document.createElement('div');
   private readonly fpsEl: HTMLElement;
@@ -36,7 +40,16 @@ export class Hud {
   private readonly saveStateEl: HTMLElement;
   private readonly newGameBtn: HTMLElement;
   private readonly confirmEl: HTMLElement;
-  private readonly invBtn: HTMLElement;
+  private readonly bagBtn: HTMLElement;
+  private readonly bagCount: HTMLElement;
+  private readonly quickCounts = new Map<string, HTMLElement>();
+  private readonly labEl: HTMLElement;
+  private readonly ingrBox: HTMLElement;
+  private readonly devBox: HTMLElement;
+  private readonly devEmpty: HTMLElement;
+  private readonly ingrRows = new Map<string, { row: HTMLElement; count: HTMLElement }>();
+  private readonly devRows = new Map<string, { row: HTMLElement; status: HTMLElement; btn: HTMLButtonElement }>();
+  private anyOpen = false;
   private readonly invEl: HTMLElement;
   private readonly invSum: HTMLElement;
   private readonly invBar: HTMLElement;
@@ -54,11 +67,16 @@ export class Hud {
       <button class="btn small quality" type="button" tabindex="-1"></button>
       <button class="btn small journal-btn" type="button" tabindex="-1">Журнал</button>
       <button class="btn small settings-btn" type="button" tabindex="-1">Настройки</button>
-      <button class="btn small inv-btn" type="button" tabindex="-1">Рюкзак</button>
       <div class="joy"><div class="knob"></div></div>
       <div class="actions">
         <button class="btn round interact" type="button" tabindex="-1">Действие</button>
         <button class="btn round main perception" type="button" tabindex="-1">Восприятие</button>
+      </div>
+      <div class="quick">
+        <div class="qslot" data-res="branch" title="Ветви"><span class="ico branch"></span><b>0</b></div>
+        <div class="qslot" data-res="echo_crystal" title="Эхо-кристаллы"><span class="ico crystal"></span><b>0</b></div>
+        <div class="qslot" data-res="glowshroom" title="Светогрибы"><span class="ico mushroom"></span><b>0</b></div>
+        <button class="btn qslot qbag" type="button" tabindex="-1" aria-label="Рюкзак"><span class="ico bag"></span><b>0</b></button>
       </div>
       <div class="banner"><b></b><span></span></div>
       <div class="prompt"></div>
@@ -74,9 +92,15 @@ export class Hud {
         <div class="panel">
           <div class="head"><span>Рюкзак</span><button class="btn close" type="button" tabindex="-1">✕</button></div>
           <div class="invtop"><div class="invsum"></div><div class="invbar"><i></i></div><div class="invhint">Каждая единица ресурса занимает один слот.</div></div>
-          <div class="list"></div>
+          <div class="list">
+            <div class="sect">Ресурсы</div><div class="invres"></div>
+            <div class="sect">Ингредиенты</div><div class="invingr"></div>
+            <div class="sect">Устройства</div><div class="invdev"></div>
+            <div class="invempty">Пока нет устройств. Их собирают в лаборатории на базе.</div>
+          </div>
         </div>
       </div>
+      <div class="lab"></div>
       <div class="settings">
         <div class="panel">
           <div class="head"><span>Настройки</span><button class="btn close" type="button" tabindex="-1">✕</button></div>
@@ -108,11 +132,20 @@ export class Hud {
     this.journalEl = el(this.root, '.journal');
     this.journalList = el(this.root, '.journal .list');
     this.settingsEl = el(this.root, '.settings');
-    this.invBtn = el(this.root, '.inv-btn');
+    this.bagBtn = el(this.root, '.qbag');
+    this.bagCount = el(this.root, '.qbag b');
+    this.root.querySelectorAll<HTMLElement>('.qslot[data-res]').forEach((slot) => {
+      this.quickCounts.set(slot.dataset.res ?? '', el(slot, 'b'));
+    });
+    this.labEl = el(this.root, '.lab');
+    this.labRoot = this.labEl;
+    this.ingrBox = el(this.root, '.inventory .invingr');
+    this.devBox = el(this.root, '.inventory .invdev');
+    this.devEmpty = el(this.root, '.inventory .invempty');
     this.invEl = el(this.root, '.inventory');
     this.invSum = el(this.root, '.inventory .invsum');
     this.invBar = el(this.root, '.inventory .invbar i');
-    this.invList = el(this.root, '.inventory .list');
+    this.invList = el(this.root, '.inventory .invres');
     this.saveStateEl = el(this.root, '.settings .savestate');
     this.newGameBtn = el(this.root, '.settings .newgame');
     this.confirmEl = el(this.root, '.settings .confirm');
@@ -126,10 +159,14 @@ export class Hud {
     this.journalEl.addEventListener('pointerdown', (e) => {
       if (e.target === this.journalEl) this.toggleJournal(false);
     });
-    this.bind(this.invBtn, () => this.onInventory());
+    this.bind(this.bagBtn, () => this.onInventory());
     this.bind(el(this.root, '.inventory .close'), () => this.toggleInventory(false));
     this.invEl.addEventListener('pointerdown', (e) => {
       if (e.target === this.invEl) this.toggleInventory(false);
+    });
+    // Тап по затемнённому фону закрывает и лабораторию. Крестик и кнопки внутри окна обрабатывает LabPanel.
+    this.labEl.addEventListener('pointerdown', (e) => {
+      if (e.target === this.labEl) this.toggleLab(false);
     });
     this.bind(el(this.root, '.settings-btn'), () => this.toggleSettings());
     this.bind(el(this.root, '.settings .close'), () => this.toggleSettings(false));
@@ -231,16 +268,45 @@ export class Hud {
   /** open не указан — переключить. */
   toggleJournal(open?: boolean): void {
     if (this.journalEl.classList.toggle('open', open)) this.closeExcept(this.journalEl);
+    this.syncOpen();
   }
 
   /** open не указан — переключить. */
   toggleInventory(open?: boolean): void {
     if (this.invEl.classList.toggle('open', open)) this.closeExcept(this.invEl);
+    this.syncOpen();
+  }
+
+  /** open не указан — переключить. */
+  toggleLab(open?: boolean): void {
+    if (this.labEl.classList.toggle('open', open)) this.closeExcept(this.labEl);
+    this.syncOpen();
+  }
+
+  /** Открыта ли хоть одна панель (журнал, рюкзак, лаборатория, настройки): игровые действия при этом не нужны. */
+  get panelOpen(): boolean {
+    return this.anyOpen;
+  }
+
+  get labOpen(): boolean {
+    return this.labEl.classList.contains('open');
+  }
+
+  /** Закрывает все панели (клавиша Escape). */
+  closePanels(): void {
+    for (const panel of [this.journalEl, this.invEl, this.settingsEl, this.labEl]) panel.classList.remove('open');
+    this.showConfirm(false);
+    this.syncOpen();
   }
 
   /** Перерисовывает рюкзак. Вызывать только при изменении данных. */
   setInventory(rows: InventoryRow[], used: number, capacity: number): void {
-    this.invBtn.textContent = `Рюкзак ${used}/${capacity}`;
+    this.bagCount.textContent = `${used}/${capacity}`;
+    this.bagBtn.classList.toggle('full', used >= capacity);
+    for (const r of rows) {
+      const slot = this.quickCounts.get(r.type);
+      if (slot) slot.textContent = String(r.count);
+    }
     this.invSum.textContent = `Занято ${used} / ${capacity}`;
     this.invSum.classList.toggle('full', used >= capacity);
     this.invBar.style.width = Math.min(100, (used / capacity) * 100) + '%';
@@ -272,9 +338,72 @@ export class Hud {
     }
   }
 
+  /**
+   * Ингредиенты и устройства в рюкзаке (отдельно от ресурсов). Строки создаются при первом вызове,
+   * дальше только меняются числа и подписи — кнопки не пересоздаются, поэтому нажатие и прокрутка не ломаются.
+   */
+  setGear(ingredients: IngredientRow[], devices: DeviceRow[]): void {
+    for (const r of ingredients) {
+      let e = this.ingrRows.get(r.id);
+      if (!e) {
+        const row = document.createElement('div');
+        const icon = document.createElement('span');
+        icon.className = 'ico ' + r.icon;
+        const text = document.createElement('div');
+        text.className = 'txt';
+        const name = document.createElement('div');
+        name.className = 'name';
+        name.textContent = r.name;
+        text.appendChild(name);
+        const count = document.createElement('div');
+        count.className = 'cnt';
+        row.append(icon, text, count);
+        this.ingrBox.appendChild(row);
+        e = { row, count };
+        this.ingrRows.set(r.id, e);
+      }
+      e.row.className = 'invrow' + (r.count === 0 ? ' zero' : '');
+      const label = '×' + r.count;
+      if (e.count.textContent !== label) e.count.textContent = label;
+    }
+
+    let owned = 0;
+    for (const d of devices) {
+      let e = this.devRows.get(d.id);
+      if (!e) {
+        const row = document.createElement('div');
+        const icon = document.createElement('span');
+        icon.className = 'ico ' + d.icon;
+        const text = document.createElement('div');
+        text.className = 'txt';
+        const name = document.createElement('div');
+        name.className = 'name';
+        name.textContent = d.name;
+        const status = document.createElement('div');
+        status.className = 'meta';
+        text.append(name, status);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.tabIndex = -1;
+        btn.className = 'btn devbtn';
+        btn.addEventListener('click', () => this.onDeviceAction(d.id));
+        row.append(icon, text, btn);
+        this.devBox.appendChild(row);
+        e = { row, status, btn };
+        this.devRows.set(d.id, e);
+      }
+      e.row.className = 'invrow' + (d.owned ? '' : ' hidden');
+      if (d.owned) owned++;
+      if (e.status.textContent !== d.status) e.status.textContent = d.status;
+      if (e.btn.textContent !== d.actionLabel) e.btn.textContent = d.actionLabel;
+      e.btn.classList.toggle('off', !d.actionEnabled);
+    }
+    this.devEmpty.classList.toggle('hidden', owned > 0);
+  }
+
   /** Закрывает остальные панели, чтобы они не наслаивались. */
   private closeExcept(keep: HTMLElement): void {
-    for (const panel of [this.journalEl, this.invEl, this.settingsEl]) {
+    for (const panel of [this.journalEl, this.invEl, this.settingsEl, this.labEl]) {
       if (panel !== keep) panel.classList.remove('open');
     }
     if (keep !== this.settingsEl) this.showConfirm(false);
@@ -285,6 +414,11 @@ export class Hud {
     const now = this.settingsEl.classList.toggle('open', open);
     if (now) this.closeExcept(this.settingsEl);
     else this.showConfirm(false);
+    this.syncOpen();
+  }
+
+  private syncOpen(): void {
+    this.anyOpen = [this.journalEl, this.invEl, this.settingsEl, this.labEl].some((p) => p.classList.contains('open'));
   }
 
   /** Строка о состоянии автосохранения в настройках. */

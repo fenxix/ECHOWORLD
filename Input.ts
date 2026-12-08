@@ -10,6 +10,8 @@ export class Input {
   onInteract: () => void = () => {};
   onJournal: () => void = () => {};
   onInventory: () => void = () => {};
+  onScanner: () => void = () => {};
+  onLantern: () => void = () => {};
 
   private readonly keys = new Set<string>();
   private readonly out = { x: 0, y: 0 };
@@ -25,6 +27,9 @@ export class Input {
       if (e.code === 'KeyE') this.onInteract();
       if (e.code === 'KeyJ') this.onJournal();
       if (e.code === 'KeyI') this.onInventory();
+      if (e.code === 'KeyR') this.onScanner();
+      if (e.code === 'KeyF') this.onLantern();
+      if (e.code === 'Escape') this.hud.closePanels();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());

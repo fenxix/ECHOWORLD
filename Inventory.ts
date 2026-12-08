@@ -5,6 +5,7 @@ import {
 
 /** Строка инвентаря для интерфейса (Hud ничего не знает про игровую логику). */
 export interface InventoryRow {
+  type: ResourceType;
   name: string;
   rarity: string;
   count: number;
@@ -41,6 +42,21 @@ export class Inventory {
     return true;
   }
 
+  /** Хватает ли n единиц ресурса. */
+  has(type: ResourceType, n = 1): boolean {
+    return n >= 1 && this.count(type) >= n;
+  }
+
+  /** Всё или ничего: если ресурса меньше n, ничего не списывается и возвращается false. */
+  remove(type: ResourceType, n = 1): boolean {
+    if (!this.has(type, n)) return false;
+    const left = this.count(type) - n;
+    if (left > 0) this.counts.set(type, left);
+    else this.counts.delete(type);
+    this.total -= n;
+    return true;
+  }
+
   /** Загрузка из сохранения: неизвестные ресурсы пропускаются, содержимое никогда не превышает вместимость. */
   restore(save: InventorySave): void {
     this.counts.clear();
@@ -62,6 +78,7 @@ export class Inventory {
 
   rows(): InventoryRow[] {
     return RESOURCE_DEFS.map((d) => ({
+      type: d.type,
       name: d.name,
       rarity: RARITY_LABEL[d.rarity],
       count: this.count(d.type),

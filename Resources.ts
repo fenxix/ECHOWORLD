@@ -145,6 +145,18 @@ export class Resources {
     return best;
   }
 
+  /** Вызывает fn для каждого несобранного ресурса в радиусе (любое восприятие). Без выделения памяти. */
+  forEachAvailable(x: number, z: number, radius: number, fn: (spot: ResourceSpot) => void): void {
+    const r2 = radius * radius;
+    for (let i = 0; i < this.spots.length; i++) {
+      if (this.taken[i]) continue;
+      const spot = this.spots[i];
+      const dx = spot.x - x;
+      const dz = spot.z - z;
+      if (dx * dx + dz * dz <= r2) fn(spot);
+    }
+  }
+
   /** Забирает ресурс из мира. false — он уже собран (двойной сбор невозможен). */
   collect(spot: ResourceSpot): boolean {
     const i = this.indexOf.get(spot.id);

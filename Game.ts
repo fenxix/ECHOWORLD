@@ -14,6 +14,15 @@ import { Resources } from './Resources';
 import { resourceDef, RESOURCE_DEFS, type ResourceType } from './ResourceTypes';
 import { SaveManager, SAVE_VERSION, type SaveData } from './SaveSystem';
 import { createDefaultBackend } from './SaveStorage';
+import { Gear } from './Gear';
+import { Lab } from './Lab';
+import { LabPanel } from './LabPanel';
+import { EchoScanner } from './EchoScanner';
+import { Lantern } from './Lantern';
+import {
+  DEVICE_DEFS, deviceDef, describeIngredients, describeResources, ingredientDef, missingIngredients,
+  missingResources, type DeviceId, type DeviceRow, type IngredientId,
+} from './LabTypes';
 
 type Quality = 'low' | 'medium' | 'high';
 
@@ -30,6 +39,7 @@ const STUDY_BREAK = 6; // дальше этого изучение прерыв�
 const STUDY_TIME = 3; // длительность изучения, с
 const SAVE_INTERVAL = 10; // как часто сохранять позицию, с
 const SAVE_MIN_MOVE = 0.25; // сдвиг, меньше которого позицию не пересохраняем, м
+const IDLE_MOVE = { x: 0, y: 0 }; // пока открыта панель, игрок стоит на месте (общий объект, ничего не создаём каждый кадр)
 
 function loadQuality(): Quality {
   try {
@@ -54,6 +64,15 @@ export class Game {
   private readonly inventory = new Inventory();
   private readonly resources = new Resources(this.forest, [{ x: 8, z: -6, r: 4 }]); // 8, -6 — большой эхо-кристалл
   private readonly saves = new SaveManager(createDefaultBackend());
+  private readonly gear = new Gear();
+  // Лаборатория стоит рядом со стартом, подальше от большого кристалла и от дома существа.
+  private readonly lab = new Lab(this.forest.colliders, [
+    { x: 8, z: -6, r: 5 },
+    { x: this.creature.homeX, z: this.creature.homeZ, r: 9 },
+  ]);
+  private readonly scanner = new EchoScanner(this.resources, this.creature);
+  private readonly lantern = new Lantern();
+  private readonly labPanel: LabPanel;
   private readonly player: Player;
   private readonly rig: CameraRig;
   private readonly input: Input;
@@ -65,6 +84,9 @@ export class Game {
       'Собрать: ' + d.name + ' — ' + (window.matchMedia('(pointer: coarse)').matches ? 'кнопка «Действие»' : 'клавиша E'),
     ]),
   ) as Record<ResourceType, string>;
+
+  private readonly labPromptText =
+    'Войти в лабораторию: ' + (window.matchMedia('(pointer: coarse)').matches ? 'кнопка «Действие»' : 'клавиша E');
 
   private readonly promptText =
     'Изучить существо: ' + (window.matchMedia('(pointer: coarse)').matches ? 'кнопка «Действие»' : 'клавиша E');
@@ -78,6 +100,7 @@ export class Game {
   private saveTimer = 0;
   private savedX = 0;
   private savedZ = 0;
+  private scannerKey = 0; // последнее показанное состояние сканера (см. EchoScanner.tickKey)
   private saveDirty = false; // последняя запись не удалась или есть несохранённые изменения
   private saveErrorShown = false;
   private resetting = false; // идёт сброс прогресса: больше ничего не записываем
@@ -98,8 +121,9 @@ export class Game {
     this.player = new Player(this.forest.colliders);
     this.scene.add(
       hemi, sun, this.forest.group, this.crystal.group, this.creature.group, this.traces.group, this.player.group,
-      this.resources.group,
+      this.resources.group, this.lab.group, this.scanner.group,
     );
+    this.player.group.add(this.lantern.group);
 
     this.rig = new CameraRig(this.camera);
     this.input = new Input(this.renderer.domElement, this.hud);
@@ -109,6 +133,21 @@ export class Game {
     this.input.onInteract = () => this.interact();
     this.input.onJournal = () => this.hud.toggleJournal();
     this.input.onInventory = () => this.hud.toggleInventory();
+    this.input.onScanner = () => {
+      if (!this.hud.labOpen) this.useScanner();
+    };
+    this.input.onLantern = () => {
+      if (!this.hud.labOpen) this.toggleLantern();
+    };
+    this.hud.onDeviceAction = (id) => (id === 'echo_scanner' ? this.useScanner() : this.toggleLantern());
+    this.labPanel = new LabPanel(this.hud.labRoot, {
+      resource: (t) => this.inventory.count(t),
+      ingredient: (id) => this.gear.ingredientCount(id),
+      device: (id) => this.gear.deviceCount(id),
+    });
+    this.labPanel.onBuy = (id) => this.buyIngredient(id);
+    this.labPanel.onCraft = (id) => this.craftDevice(id);
+    this.labPanel.onClose = () => this.hud.toggleLab(false);
     this.hud.onPerception = () => this.togglePerception();
     this.hud.onInteract = () => this.interact();
     this.hud.onJournal = () => this.hud.toggleJournal();
@@ -125,6 +164,7 @@ export class Game {
     this.perception.onChange = (mode) => {
       this.hud.setMode(mode);
       this.resources.setMode(mode);
+      this.scanner.setMode(mode);
     };
     this.hud.setJournal(this.journal.rows());
     this.hud.onNewGame = () => this.startNewGame();
@@ -132,6 +172,7 @@ export class Game {
 
     this.loadProgress();
     this.refreshInventory();
+    this.refreshGear();
     this.savedX = this.player.position.x;
     this.savedZ = this.player.position.z;
 
@@ -168,9 +209,15 @@ export class Game {
       this.fpsTime = 0;
     }
 
-    this.player.update(dt, this.input.getMove(), this.rig.yaw);
+    this.player.update(dt, this.hud.panelOpen ? IDLE_MOVE : this.input.getMove(), this.rig.yaw);
     this.rig.update(dt, this.player.position, this.input);
     this.perception.update(dt);
+    this.lantern.update(dt);
+    this.scanner.update(dt, time, this.player.position);
+    if (this.scanner.tickKey !== this.scannerKey) {
+      this.scannerKey = this.scanner.tickKey;
+      this.refreshGear(); // подпись сканера в рюкзаке меняется раз в секунду, не каждый кадр
+    }
 
     const other = this.perception.mode === 'other';
     this.creature.update(dt, time, this.player.position, other);
@@ -210,8 +257,12 @@ export class Game {
       return;
     }
 
+    if (this.hud.panelOpen) {
+      this.hud.setPrompt(null);
+      return;
+    }
     const canStudy = other && dist < INTERACT_RANGE && !this.journal.has(ECHOLIS.id);
-    this.hud.setPrompt(canStudy ? this.promptText : this.resourcePrompt());
+    this.hud.setPrompt(canStudy ? this.promptText : this.resourcePrompt() ?? this.labPrompt());
   }
 
   private startStudy(): void {
@@ -254,6 +305,7 @@ export class Game {
       perception: this.perception.mode,
       creatures: this.journal.ids(),
       inventory: { ...this.inventory.exportData(), collected: this.resources.collectedIds() },
+      gear: this.gear.exportData(),
     };
   }
 
@@ -286,6 +338,8 @@ export class Game {
       this.journal.restore(d.creatures);
       this.inventory.restore(d.inventory);
       this.resources.restore(d.inventory.collected);
+      this.gear.restore(d.gear);
+      this.applyLantern(true);
       this.player.teleport(d.player.x, d.player.z);
       if (d.perception !== this.perception.mode) this.perception.restore(d.perception);
       this.hud.setJournal(this.journal.rows());
@@ -324,6 +378,7 @@ export class Game {
       return true;
     }
     this.resources.collect(spot);
+    this.scanner.refresh();
     this.hud.notify('Получено', resourceDef(spot.type).name + ' ×1');
     this.refreshInventory();
     this.saveNow();
@@ -335,10 +390,18 @@ export class Game {
   }
 
   private interact(): void {
+    if (this.hud.panelOpen) return; // пока открыта панель, игровые действия не нужны
     // Существо, которое можно изучить, важнее ресурса; во всех остальных случаях сначала пробуем собрать.
     const studyable =
       this.perception.mode === 'other' && this.creatureDistance() < INTERACT_RANGE && !this.journal.has(ECHOLIS.id);
     if (!studyable && this.tryCollect()) return;
+
+    // Вход в лабораторию: у двери, если рядом нет существа, которое можно изучить, и нечего подбирать.
+    const pos = this.player.position;
+    if (!studyable && this.lab.nearDoor(pos.x, pos.z)) {
+      this.openLab();
+      return;
+    }
 
     // Существо важнее кристалла, если игрок стоит рядом с ним.
     if (this.creatureDistance() < INTERACT_RANGE) {
@@ -358,6 +421,121 @@ export class Game {
     if (near && this.perception.mode === 'other') this.hud.toast('Кристалл отозвался тихим гулом');
     else if (near) this.hud.toast('Воздух здесь странно вибрирует…');
     else this.hud.toast('Рядом ничего нет');
+  }
+
+  private labPrompt(): string | null {
+    const p = this.player.position;
+    return this.lab.nearDoor(p.x, p.z) ? this.labPromptText : null;
+  }
+
+  private openLab(): void {
+    this.hud.setPrompt(null);
+    this.labPanel.show();
+    this.hud.toggleLab(true);
+  }
+
+  /** Покупка ингредиента: логика в Gear, здесь — сообщения и обновление интерфейса. */
+  private buyIngredient(id: IngredientId): void {
+    const def = ingredientDef(id);
+    const res = this.gear.buy(this.inventory, id);
+    if (!res.ok) {
+      const text =
+        res.reason === 'limit'
+          ? 'Достигнут предел запаса: ' + def.name
+          : 'Не хватает ресурсов: ' + describeResources(missingResources(def.cost, (t) => this.inventory.count(t)));
+      this.labPanel.say(text, 'warn');
+      return;
+    }
+    this.labPanel.say('Куплено: ' + def.name + '. Потрачено: ' + describeResources(def.cost), 'ok');
+    this.afterGearChange();
+  }
+
+  /** Сборка устройства: ингредиенты списываются в Gear только если хватает всех. */
+  private craftDevice(id: DeviceId): void {
+    const def = deviceDef(id);
+    const res = this.gear.craft(id);
+    if (!res.ok) {
+      const text =
+        res.reason === 'owned'
+          ? def.name + ' уже собран'
+          : 'Не хватает: ' + describeIngredients(missingIngredients(def.needs, (i) => this.gear.ingredientCount(i)));
+      this.labPanel.say(text, 'warn');
+      return;
+    }
+    this.labPanel.say('Собрано: ' + def.name + '. Устройство появилось в рюкзаке.', 'ok');
+    if (id === 'lantern') this.applyLantern(false);
+    this.afterGearChange();
+  }
+
+  private afterGearChange(): void {
+    this.refreshInventory();
+    this.refreshGear();
+    this.labPanel.refresh();
+    this.saveNow();
+  }
+
+  private useScanner(): void {
+    if (!this.gear.has('echo_scanner')) {
+      this.hud.toast('Эхо-сканер ещё не собран');
+      return;
+    }
+    const res = this.scanner.use(this.player.position, this.perception.mode);
+    if (res === 'started') {
+      const n = this.scanner.found;
+      if (n > 0) this.hud.toast('Эхо-сканер: найдено отголосков — ' + n);
+      else if (this.perception.mode === 'other') this.hud.toast('Эхо-сканер: в Ином восприятии эхо и так видно');
+      else this.hud.toast('Эхо-сканер: поблизости ничего необычного');
+    } else if (res === 'active') {
+      this.hud.toast('Эхо-сканер уже работает');
+    } else {
+      this.hud.toast('Эхо-сканер перезаряжается');
+    }
+    this.scannerKey = this.scanner.tickKey;
+    this.refreshGear();
+  }
+
+  private toggleLantern(): void {
+    if (!this.gear.has('lantern')) {
+      this.hud.toast('Светильник ещё не собран');
+      return;
+    }
+    const on = !this.gear.lanternOn;
+    this.gear.setLantern(on);
+    this.lantern.setOn(on);
+    this.hud.toast(on ? 'Светильник включён' : 'Светильник выключен');
+    this.refreshGear();
+    this.saveNow();
+  }
+
+  /**
+   * Приводит светильник в соответствие с состоянием игры: свет подключается к сцене один раз, когда светильник
+   * появился у игрока. При сборке шейдеры собираются сразу (compile), пока открыто окно лаборатории, а не в игре.
+   */
+  private applyLantern(instant: boolean): void {
+    const added = this.lantern.setOwned(this.gear.has('lantern'));
+    this.lantern.setOn(this.gear.lanternOn, instant);
+    if (added && !instant) this.renderer.compile(this.scene, this.camera);
+  }
+
+  private refreshGear(): void {
+    this.hud.setGear(this.gear.ingredientRows(), this.deviceRows());
+  }
+
+  private deviceRows(): DeviceRow[] {
+    return DEVICE_DEFS.map((d) => {
+      const owned = this.gear.has(d.id);
+      if (d.id === 'echo_scanner') {
+        return {
+          id: d.id, name: d.name, icon: d.icon, owned, status: this.scanner.label,
+          actionLabel: 'Использовать', actionEnabled: this.scanner.canUse,
+        };
+      }
+      const on = this.gear.lanternOn;
+      return {
+        id: d.id, name: d.name, icon: d.icon, owned, status: on ? 'Включён' : 'Выключен',
+        actionLabel: on ? 'Выключить' : 'Включить', actionEnabled: true,
+      };
+    });
   }
 
   private applyQuality(): void {

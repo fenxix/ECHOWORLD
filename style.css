@@ -13,7 +13,13 @@ html, body {
 #app { position: fixed; inset: 0; }
 #app canvas { position: fixed; inset: 0; display: block; touch-action: none; }
 
-#hud { position: fixed; inset: 0; pointer-events: none; }
+#hud {
+  position: fixed; inset: 0; pointer-events: none;
+  /* Размеры нижних кнопок. Быстрый инвентарь по центру считает по ним свободную ширину (--side), поэтому не заходит на джойстик и кнопки. */
+  --edge: 28px; --joy: 140px; --b1: 74px; --b2: 90px; --gap: 14px;
+  --side: calc(var(--edge) + var(--b1) + var(--gap) + var(--b2) + max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)));
+  --center-max: calc(100vw - 2 * var(--side) - 16px);
+}
 #hud > * { position: absolute; }
 
 .fps {
@@ -42,14 +48,15 @@ html, body {
 .btn.small {
   top: calc(10px + env(safe-area-inset-top, 0px));
   right: calc(12px + env(safe-area-inset-right, 0px));
+  min-width: 44px; min-height: 44px; /* удобная область касания на телефоне */
 }
 
-.btn.small.journal-btn { top: calc(52px + env(safe-area-inset-top, 0px)); }
+.btn.small.journal-btn { top: calc(58px + env(safe-area-inset-top, 0px)); }
 
 .joy {
-  left: calc(28px + env(safe-area-inset-left, 0px));
-  bottom: calc(28px + env(safe-area-inset-bottom, 0px));
-  width: 140px; height: 140px; border-radius: 50%;
+  left: calc(var(--edge) + env(safe-area-inset-left, 0px));
+  bottom: calc(var(--edge) + env(safe-area-inset-bottom, 0px));
+  width: var(--joy); height: var(--joy); border-radius: 50%;
   background: rgba(255, 255, 255, 0.08); border: 2px solid rgba(255, 255, 255, 0.28);
   pointer-events: auto; touch-action: none;
 }
@@ -59,17 +66,24 @@ html, body {
 }
 
 .actions {
-  right: calc(28px + env(safe-area-inset-right, 0px));
-  bottom: calc(28px + env(safe-area-inset-bottom, 0px));
-  display: flex; align-items: flex-end; gap: 14px;
+  right: calc(var(--edge) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--edge) + env(safe-area-inset-bottom, 0px));
+  display: flex; align-items: flex-end; gap: var(--gap);
 }
-.btn.round { width: 74px; height: 74px; border-radius: 50%; padding: 0; font-size: 12px; }
-.btn.main { width: 90px; height: 90px; font-size: 13px; border-color: var(--accent); }
+.btn.round { width: var(--b1); height: var(--b1); border-radius: 50%; padding: 0; font-size: 12px; }
+.btn.main { width: var(--b2); height: var(--b2); font-size: 13px; border-color: var(--accent); }
+
+/* Телефон в горизонтальной ориентации: кнопки чуть меньше, но всё ещё крупнее 44 px. */
+@media (max-width: 759px) {
+  #hud { --edge: 18px; --joy: 112px; --b1: 60px; --b2: 74px; --gap: 10px; }
+  .btn.round, .btn.main { font-size: 11px; }
+  .knob { width: 52px; height: 52px; margin: -26px 0 0 -26px; }
+}
 #hud.other .btn.main { border-color: var(--other); background: rgba(90, 60, 150, 0.6); }
 
 .toast {
-  left: 50%; bottom: calc(28px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
-  max-width: 50vw; padding: 8px 14px; border-radius: 10px; background: var(--ui);
+  left: 50%; bottom: calc(146px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  max-width: min(50vw, var(--center-max)); padding: 8px 14px; border-radius: 10px; background: var(--ui);
   font-size: 13px; text-align: center; opacity: 0; transition: opacity 0.25s;
 }
 .toast.show { opacity: 1; }
@@ -83,13 +97,13 @@ html, body {
 
 /* --- Этап 2: подсказка, изучение, уведомление, журнал --- */
 .prompt, .study {
-  left: 50%; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  left: 50%; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
   padding: 8px 14px; border-radius: 10px; background: var(--ui);
   border: 1px solid var(--other); font-size: 13px; text-align: center;
   opacity: 0; transition: opacity 0.2s;
 }
-.prompt { max-width: 46vw; }
-.study { width: min(220px, 40vw); }
+.prompt { max-width: min(46vw, var(--center-max)); }
+.study { width: min(220px, 40vw, var(--center-max)); }
 .prompt.show, .study.show { opacity: 1; }
 .study .bar { height: 6px; margin-top: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
 .study .bar i { display: block; height: 100%; width: 0; background: var(--other); }
@@ -129,7 +143,7 @@ html, body {
 .entry .note { margin-top: 6px; opacity: 0.8; }
 
 /* --- Этап 3: настройки и сохранение --- */
-.btn.small.settings-btn { top: calc(94px + env(safe-area-inset-top, 0px)); }
+.btn.small.settings-btn { top: calc(106px + env(safe-area-inset-top, 0px)); }
 .settings {
   inset: 0; display: none; align-items: center; justify-content: center;
   background: rgba(5, 10, 8, 0.55); pointer-events: auto; touch-action: none;
@@ -144,7 +158,6 @@ html, body {
 .settings .confirm .row { display: flex; gap: 10px; margin-top: 10px; }
 
 /* --- Этап 4: рюкзак --- */
-.btn.small.inv-btn { top: calc(136px + env(safe-area-inset-top, 0px)); }
 .inventory {
   inset: 0; display: none; align-items: center; justify-content: center;
   background: rgba(5, 10, 8, 0.55); pointer-events: auto; touch-action: none;
@@ -169,3 +182,142 @@ html, body {
 .ico.crystal::before { inset: 0 6px; background: #8ffcff; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
 .ico.mushroom::before { inset: 3px 2px 13px; background: #66ffcc; border-radius: 50% 50% 20% 20%; }
 .ico.mushroom::after { inset: 16px 11px 1px; background: #b8f5e0; border-radius: 2px; }
+
+/* --- Этап 5: быстрый инвентарь --- */
+.quick {
+  left: 50%; transform: translateX(-50%);
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  display: flex; gap: 6px; padding: 6px; border-radius: 16px;
+  background: var(--ui); border: 1px solid rgba(255, 255, 255, 0.22);
+  max-width: var(--center-max);
+}
+.qslot {
+  flex: 0 1 52px; width: 52px; height: 54px; min-width: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  border-radius: 11px; background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.14);
+  color: inherit; pointer-events: none;
+}
+.qslot b { font: 700 13px/1 ui-monospace, monospace; }
+.btn.qslot { padding: 0; pointer-events: auto; border-color: var(--accent); background: rgba(127, 227, 196, 0.12); }
+.btn.qslot.full b { color: #ffb0b0; }
+#hud.other .btn.qslot { border-color: var(--other); background: rgba(180, 140, 255, 0.16); }
+@media (max-width: 759px) {
+  .quick { gap: 4px; padding: 4px; }
+  .qslot { flex-basis: 48px; width: 48px; height: 52px; }
+}
+
+/* --- Этап 5: рюкзак по разделам --- */
+.sect { margin: 4px 0 6px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.65; }
+.invempty { padding: 2px 2px 8px; font-size: 12px; opacity: 0.7; }
+.invrow.hidden, .invempty.hidden { display: none; }
+.invdev .btn, .labpanel .btn { touch-action: pan-y; }
+.btn.devbtn { flex: none; min-height: 40px; padding: 8px 12px; border-color: var(--accent); background: rgba(127, 227, 196, 0.2); }
+.btn.off { opacity: 0.4; border-color: rgba(255, 255, 255, 0.25); }
+
+/* --- Этап 5: лаборатория --- */
+.lab {
+  inset: 0; display: none; align-items: center; justify-content: center;
+  background: rgba(5, 10, 8, 0.55); pointer-events: auto; touch-action: none;
+}
+.lab.open { display: flex; }
+.panel.labpanel { width: min(720px, 94vw); height: min(440px, 90vh); max-height: 90vh; }
+.labbody { flex: 1; min-height: 0; display: flex; flex-direction: row; }
+.labside { flex: none; width: 200px; padding: 10px; overflow-y: auto; touch-action: pan-y; border-right: 1px solid rgba(255, 255, 255, 0.12); }
+.stkt { margin-bottom: 4px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.65; }
+.stk { margin-bottom: 10px; }
+.stkrow { display: flex; align-items: center; gap: 6px; padding: 2px 0; font-size: 12px; }
+.stkrow .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stkrow .n { font: 700 13px ui-monospace, monospace; }
+.labmain { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.tabs, .picker { display: flex; gap: 8px; padding: 8px 10px 0; }
+.btn.tab, .btn.pill { flex: 1; min-height: 44px; padding: 8px; font-size: 14px; }
+.btn.pill { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; }
+.btn.tab.on, .btn.pill.on { border-color: var(--accent); background: rgba(127, 227, 196, 0.2); }
+#hud.other .btn.tab.on, #hud.other .btn.pill.on { border-color: var(--other); background: rgba(180, 140, 255, 0.22); }
+.btn.pill.have { color: var(--accent); }
+
+.labmsg {
+  max-height: 0; margin: 0 10px; padding: 0 12px; overflow: hidden; opacity: 0;
+  border-radius: 10px; border: 1px solid transparent; background: rgba(14, 22, 19, 0.96);
+  font-size: 13px; font-weight: 600; text-align: center; line-height: 1.3;
+  transition: opacity 0.2s, max-height 0.2s, margin 0.2s, padding 0.2s;
+}
+.labmsg.show { max-height: 56px; margin-top: 8px; padding: 7px 12px; opacity: 1; }
+.labmsg.ok { border-color: var(--accent); color: #c9fff0; }
+.labmsg.warn { border-color: #e08a8a; color: #ffd6d6; }
+
+.pane { display: none; flex: 1; min-height: 0; }
+.pane.on { display: block; }
+.pane.craft.on { display: flex; flex-direction: column; }
+
+.shoprow { display: flex; align-items: center; gap: 10px; padding: 9px 10px; margin-bottom: 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.06); }
+.shoprow .txt { flex: 1; min-width: 0; }
+.shoprow .name { font-size: 15px; font-weight: 700; }
+.shoprow .meta { font-size: 12px; opacity: 0.75; }
+.costs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.cost { display: inline-flex; align-items: center; gap: 2px; padding: 1px 8px 1px 2px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.25); font-size: 12px; white-space: nowrap; }
+.cost.lack { border-color: #e08a8a; color: #ffc4c4; }
+.shoprow .side { flex: none; width: 96px; display: flex; flex-direction: column; gap: 5px; text-align: center; }
+.own { font-size: 12px; opacity: 0.8; }
+.btn.buy, .btn.build { min-height: 44px; padding: 8px; font-size: 14px; border-color: var(--accent); background: rgba(127, 227, 196, 0.22); }
+.btn.buy.off, .btn.build.off { background: rgba(255, 255, 255, 0.06); }
+
+.crdev { display: none; flex: 1; min-height: 0; flex-direction: column; }
+.crdev.on { display: flex; }
+.crscroll { flex: 1; min-height: 0; padding: 10px; overflow-y: auto; touch-action: pan-y; }
+.crhead { display: flex; align-items: center; gap: 10px; }
+.crhead .name { font-size: 17px; font-weight: 700; }
+.crdesc { margin-top: 6px; font-size: 13px; opacity: 0.85; }
+.creffect { margin-top: 4px; font-size: 12px; line-height: 1.35; opacity: 0.7; }
+.crtitle { margin: 10px 0 4px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.65; }
+.req { display: flex; align-items: center; gap: 6px; padding: 5px 8px; margin-bottom: 5px; border-radius: 8px; background: rgba(255, 255, 255, 0.06); font-size: 13px; }
+.req .nm { flex: 1; min-width: 0; }
+.req .have { font: 700 13px ui-monospace, monospace; color: var(--accent); }
+.req.lack .have { color: #ffb0b0; }
+.crfoot { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-top: 1px solid rgba(255, 255, 255, 0.12); }
+.crstate { flex: 1; font-size: 12px; opacity: 0.8; }
+.crstate.ok { color: var(--accent); opacity: 1; }
+.btn.build { flex: none; min-width: 130px; }
+
+/* Низкий экран (телефон в горизонтальной ориентации): компактнее, чтобы видеть несколько товаров сразу. */
+@media (max-height: 420px) {
+  .panel.labpanel { height: 94vh; max-height: 94vh; }
+  .labside { width: 188px; padding: 8px; }
+  .stkrow .nm { white-space: normal; line-height: 1.15; }
+  .tabs, .picker { padding-top: 6px; }
+  .pane.list { padding: 8px; }
+  .shoprow { padding: 6px 8px; margin-bottom: 6px; gap: 8px; }
+  .shoprow .meta { display: none; }
+  .shoprow .name { font-size: 14px; }
+  .shoprow .side { width: 88px; gap: 3px; }
+  .costs { margin-top: 3px; }
+  .crscroll { padding: 8px; }
+  .crdesc, .crhead { display: none; } /* название уже видно на выбранной кнопке */
+  .crscroll { display: flex; flex-direction: column; }
+  .crtitle { order: 1; margin-top: 0; }
+  .reqs { order: 2; }
+  .creffect { order: 3; margin-top: 6px; font-size: 11px; }
+}
+
+/* Узкое окно (в основном ПК): остатки сверху, список под ними. */
+@media (max-width: 559px) {
+  .labbody { flex-direction: column; }
+  .labside { width: auto; max-height: 34%; border-right: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
+}
+
+/* --- Этап 5: иконки ингредиентов, устройств и рюкзака (рисуются CSS, как и иконки ресурсов) --- */
+.ico.mini { transform: scale(0.62); margin: -6px; }
+.ico.hull::before { inset: 5px 3px; background: #6c7a8c; border: 2px solid #9fb0c4; border-radius: 5px; }
+.ico.hull::after { inset: 12px 8px; background: #2c3a4a; border-radius: 2px; }
+.ico.core::before { inset: 3px; border-radius: 50%; background: radial-gradient(circle, #fff 0, #8ffcff 35%, #2a8fb0 100%); box-shadow: 0 0 8px #8ffcff; }
+.ico.core::after { inset: 0; border-radius: 50%; border: 2px solid rgba(143, 252, 255, 0.5); }
+.ico.lamp::before { inset: 2px 6px 10px; border-radius: 50%; background: #ffe9a0; box-shadow: 0 0 8px #ffd36a; }
+.ico.lamp::after { inset: 21px 10px 3px; background: #8a95a3; border-radius: 2px; }
+.ico.joint::before { inset: 12px 3px; background: #b9c4d2; border-radius: 3px; border: 1px solid #55626f; }
+.ico.joint::after { inset: 3px 12px; background: #b9c4d2; border-radius: 3px; border: 1px solid #55626f; }
+.ico.scanner::before { inset: 2px; border-radius: 50%; border: 2px solid #8ffcff; }
+.ico.scanner::after { inset: 11px; border-radius: 50%; background: #8ffcff; box-shadow: 0 0 6px #8ffcff; }
+.ico.lantern::before { inset: 7px 7px 3px; background: #ffd36a; border: 2px solid #8a6a3a; border-radius: 4px; box-shadow: 0 0 8px rgba(255, 211, 106, 0.7); }
+.ico.lantern::after { inset: 1px 10px 23px; border: 2px solid #8a6a3a; border-bottom: 0; border-radius: 8px 8px 0 0; }
+.ico.bag::before { inset: 9px 4px 2px; background: #a77a4d; border-radius: 6px; }
+.ico.bag::after { inset: 2px 9px 19px; border: 3px solid #7a5a3a; border-bottom: 0; border-radius: 8px 8px 0 0; }

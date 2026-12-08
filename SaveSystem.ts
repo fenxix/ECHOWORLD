@@ -1,9 +1,10 @@
 import type { PerceptionMode } from './Perception';
 import type { SaveBackend } from './SaveStorage';
 import { DEFAULT_INVENTORY_CAPACITY } from './ResourceTypes';
+import { MAX_INGREDIENT } from './LabTypes';
 
 /** Текущая версия формата. Менять при любом несовместимом изменении SaveData и добавлять шаг в migrate(). */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 const SLOT_MAIN = 'save';
 /** Сюда уезжает сохранение, которое не удалось прочитать, чтобы автосохранение его не затёрло молча. */
@@ -18,6 +19,16 @@ export interface InventorySave {
   collected: string[];
 }
 
+/** Купленные ингредиенты и собранные устройства. Хранятся отдельно от ресурсов рюкзака. */
+export interface GearSave {
+  /** Количество каждого ингредиента по его id. */
+  ingredients: Record<string, number>;
+  /** Количество каждого устройства по его id. */
+  devices: Record<string, number>;
+  /** Светильник включён. */
+  lantern: boolean;
+}
+
 /** То, что хранится в сохранении. Только данные, никаких объектов three.js. */
 export interface SaveData {
   version: number;
@@ -28,6 +39,7 @@ export interface SaveData {
   /** id открытых существ. */
   creatures: string[];
   inventory: InventorySave;
+  gear: GearSave;
 }
 
 export type LoadResult =
@@ -55,14 +67,42 @@ function isCoord(v: unknown): v is number {
 /**
  * Приводит сохранение старого формата к текущему, шаг за шагом (v1 → v2 → ...).
  * v1 → v2: добавлен инвентарь. Существа, позиция и восприятие переходят без изменений.
- * При появлении v3 добавить сюда ещё один `if (o.version === 2) { ... }`.
+ * v2 → v3: добавлены ингредиенты и устройства лаборатории (у старых сохранений их нет — пустой набор).
+ * При появлении v4 добавить сюда ещё один `if (o.version === 3) { ... }`.
  */
 function migrate(obj: Record<string, unknown>): Record<string, unknown> {
   let o = obj;
   if (o.version === 1) {
     o = { ...o, version: 2, inventory: { capacity: DEFAULT_INVENTORY_CAPACITY, counts: {}, collected: [] } };
   }
+  if (o.version === 2) {
+    o = { ...o, version: 3, gear: emptyGear() };
+  }
   return o;
+}
+
+function emptyGear(): GearSave {
+  return { ingredients: {}, devices: {}, lantern: false };
+}
+
+/** Оставляет только целые числа 0..MAX_INGREDIENT, ноль отбрасывает. Мусор не отклоняет сохранение целиком. */
+function cleanCounts(v: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!isRecord(v)) return out;
+  for (const [key, n] of Object.entries(v).slice(0, MAX_RESOURCE_KINDS)) {
+    if (typeof n === 'number' && Number.isInteger(n) && n > 0) out[key] = Math.min(n, MAX_INGREDIENT);
+  }
+  return out;
+}
+
+/** Снаряжение разбирается мягко: повреждённый раздел превращается в пустой, а не стирает весь прогресс. */
+function parseGear(v: unknown): GearSave {
+  if (!isRecord(v)) return emptyGear();
+  return {
+    ingredients: cleanCounts(v.ingredients),
+    devices: cleanCounts(v.devices),
+    lantern: v.lantern === true,
+  };
 }
 
 function parseInventory(v: unknown): InventorySave | null {
@@ -128,6 +168,7 @@ export function parseSave(raw: string): ParseResult {
       perception: obj.perception,
       creatures: [...new Set(list as string[])],
       inventory,
+      gear: parseGear(obj.gear),
     },
   };
 }
