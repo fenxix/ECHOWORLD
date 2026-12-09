@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { heightAt } from './terrain';
 import type { Collider } from './Forest';
 
@@ -9,9 +10,62 @@ const DECEL = 8; // «резкость» торможения, 1/с
 const RADIUS = 0.4;
 const LIMIT = 70; // граница мира от центра
 
-/** Тестовый персонаж из примитивов + движение по рельефу. Перед персонажа — локальная ось +Z. */
+// ---- модель и анимации -------------------------------------------------------------------------------------------
+const MODEL_URL = 'models/echo_human.glb'; // лежит в public/, путь относительный (base './')
+const MODEL_HEIGHT = 1.7; // высота модели в метрах (в файле она нормирована на 1.0)
+/** Метров по земле за один полный цикл шага (обе ноги). Измерено по клипам: при такой привязке стопа не скользит. */
+const STRIDE_WALK = 0.956 * (MODEL_HEIGHT / 1.7);
+const STRIDE_RUN = 1.63 * (MODEL_HEIGHT / 1.7);
+const MOVE_ON = 0.1; // м/с: ниже — стоим (idle)
+const MOVE_FULL = 0.7; // м/с: с этой скорости полностью идём
+const RUN_FROM = 1.9; // м/с: начало перехода шаг → бег
+const RUN_FULL = 3.1; // м/с: полностью бег (на WALK_SPEED = 3.6 уже бег-трусца)
+const ACTION_FADE_IN = 0.12; // с
+const ACTION_FADE_OUT = 0.25; // с
+
+/** Кости, которые могут занимать «действия» (руки, голова, корпус). Ноги и плащ всегда живут по ходьбе. */
+const UPPER_BONES = new Set([
+  'Spine', 'Chest', 'Neck', 'Head', 'Shoulder_L', 'Shoulder_R', 'UpperArm_L', 'UpperArm_R',
+  'LowerArm_L', 'LowerArm_R', 'Hand_L', 'Hand_R',
+]);
+
+/** Одноразовые жесты (верх тела). Играют поверх ходьбы и стояния. */
+export type PlayerAction = 'collect' | 'interact' | 'scan' | 'lantern';
+
+interface Layer {
+  lower: THREE.AnimationAction; // ноги, таз, плащ
+  upper: THREE.AnimationAction; // корпус, голова, руки (можно заменить жестом)
+  duration: number;
+}
+
+function splitClip(clip: THREE.AnimationClip): { lower: THREE.AnimationClip; upper: THREE.AnimationClip } {
+  const up: THREE.KeyframeTrack[] = [];
+  const low: THREE.KeyframeTrack[] = [];
+  for (const t of clip.tracks) {
+    const bone = t.name.slice(0, t.name.lastIndexOf('.'));
+    (UPPER_BONES.has(bone) ? up : low).push(t);
+  }
+  return {
+    lower: new THREE.AnimationClip(clip.name + '_lower', clip.duration, low),
+    upper: new THREE.AnimationClip(clip.name + '_upper', clip.duration, up),
+  };
+}
+
+const smooth01 = (x: number): number => {
+  const t = Math.min(1, Math.max(0, x));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * Персонаж: модель Echo (скелет, 8 клипов) + движение по рельефу. Перед персонажа — локальная ось +Z.
+ * Пока модель грузится, показывается простой примитивный человечек (он же — запасной вариант, если файл не загрузился).
+ */
 export class Player {
   readonly group = new THREE.Group();
+  /** Вызывается один раз, когда модель загружена и показана (Game использует это, чтобы заранее собрать шейдеры). */
+  onModelReady: () => void = () => {};
+
+  private readonly fallback = new THREE.Group();
   private readonly legL = new THREE.Group();
   private readonly legR = new THREE.Group();
   private heading = Math.PI;
@@ -19,6 +73,19 @@ export class Player {
   private vx = 0;
   private vz = 0;
   private curSpeed = 0;
+
+  // анимация (появляется после загрузки модели)
+  private mixer: THREE.AnimationMixer | null = null;
+  private idle: Layer | null = null;
+  private walkL: Layer | null = null;
+  private runL: Layer | null = null;
+  private readonly actions = new Map<string, THREE.AnimationAction>();
+  private act: THREE.AnimationAction | null = null; // текущий жест
+  private actName = '';
+  private actWeight = 0;
+  private actReleasing = false;
+  private actLoop = false;
+  private phase = 0; // фаза шага 0..1
 
   constructor(private readonly colliders: Collider[]) {
     const cloth = new THREE.MeshLambertMaterial({ color: 0x3f7fbf });
@@ -43,9 +110,12 @@ export class Player {
       leg.position.set(x, 0.55, 0);
     }
 
-    this.group.add(body, head, visor, pack, this.legL, this.legR);
+    this.fallback.add(body, head, visor, pack, this.legL, this.legR);
+    this.group.add(this.fallback);
     this.group.rotation.y = this.heading;
     this.group.position.y = heightAt(0, 0);
+
+    this.loadModel();
   }
 
   get position(): THREE.Vector3 {
@@ -67,6 +137,22 @@ export class Player {
   /** Текущая скорость, м/с. */
   get speed(): number {
     return this.curSpeed;
+  }
+
+  /** Короткий жест верхней половиной тела (можно во время ходьбы). Повторный вызов того же жеста перезапускает его. */
+  play(name: PlayerAction): void {
+    if (!this.mixer || this.actLoop) return; // пока идёт изучение, жесты не перебивают его
+    this.startAction(name, false);
+  }
+
+  /** Включает/выключает зацикленную позу «изучаю существо». */
+  setStudy(on: boolean): void {
+    if (!this.mixer) return;
+    if (on) {
+      this.startAction('study', true);
+    } else if (this.act && this.actName === 'study') {
+      this.actReleasing = true;
+    }
   }
 
   /**
@@ -116,13 +202,168 @@ export class Player {
       this.collide(p);
     }
 
-    // Ноги шагают в такт реальной скорости (при 5 м/с было 9 рад/с — сохраняем шаг на метр).
+    if (this.mixer) this.animate(dt);
+    else this.animateFallback(dt);
+
+    p.y = heightAt(p.x, p.z);
+  }
+
+  // ---- загрузка ------------------------------------------------------------------------------------------------
+
+  private loadModel(): void {
+    new GLTFLoader().load(
+      MODEL_URL,
+      (gltf) => {
+        try {
+          this.setupModel(gltf.scene, gltf.animations);
+        } catch (err) {
+          console.warn('Не удалось подготовить модель персонажа, остаётся запасной вариант', err);
+        }
+      },
+      undefined,
+      (err) => console.warn('Не удалось загрузить модель персонажа, остаётся запасной вариант', err),
+    );
+  }
+
+  private setupModel(root: THREE.Object3D, clips: THREE.AnimationClip[]): void {
+    const byName = new Map<string, THREE.AnimationClip>();
+    for (const c of clips) byName.set(c.name, c);
+    for (const need of ['idle', 'walk', 'run']) {
+      if (!byName.has(need)) throw new Error('в модели нет клипа ' + need);
+    }
+
+    // Материал: как и вся игра — лёгкий Lambert; текстура цвета + нормали.
+    root.traverse((o) => {
+      const mesh = o as THREE.SkinnedMesh;
+      if (!mesh.isMesh) return;
+      const old = mesh.material as THREE.MeshStandardMaterial;
+      const mat = new THREE.MeshLambertMaterial({
+        map: old.map ?? null,
+        normalMap: old.normalMap ?? null,
+        normalScale: new THREE.Vector2(0.8, 0.8),
+      });
+      old.dispose();
+      mesh.material = mat;
+      mesh.frustumCulled = false; // единственный персонаж всегда рядом с камерой; кости двигают его за пределы bind-сферы
+    });
+    root.scale.setScalar(MODEL_HEIGHT); // в файле высота 1.0
+
+    const mixer = new THREE.AnimationMixer(root);
+    const layer = (name: string, timed: boolean): Layer => {
+      const clip = byName.get(name) as THREE.AnimationClip;
+      const { lower, upper } = splitClip(clip);
+      const lo = mixer.clipAction(lower);
+      const up = mixer.clipAction(upper);
+      for (const a of [lo, up]) {
+        a.setLoop(THREE.LoopRepeat, Infinity);
+        a.timeScale = timed ? 0 : 1; // ходьбой и бегом управляем вручную (по фазе шага)
+        a.weight = 0;
+        a.play();
+      }
+      return { lower: lo, upper: up, duration: clip.duration };
+    };
+    this.idle = layer('idle', false);
+    this.walkL = layer('walk', true);
+    this.runL = layer('run', true);
+
+    for (const name of ['collect', 'interact', 'scan', 'lantern', 'study']) {
+      const clip = byName.get(name);
+      if (!clip) continue;
+      const a = mixer.clipAction(clip);
+      a.weight = 0;
+      this.actions.set(name, a);
+    }
+
+    this.mixer = mixer;
+    this.group.add(root);
+    this.group.remove(this.fallback);
+    this.fallback.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) m.geometry.dispose();
+    });
+    this.animate(0);
+    this.onModelReady();
+  }
+
+  // ---- анимация ------------------------------------------------------------------------------------------------
+
+  private startAction(name: string, loop: boolean): void {
+    const a = this.actions.get(name);
+    if (!a) return;
+    if (this.act && this.act !== a) {
+      this.act.stop();
+      this.actWeight = 0;
+    }
+    a.reset();
+    a.enabled = true;
+    a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+    a.clampWhenFinished = true;
+    a.timeScale = 1;
+    a.weight = 0;
+    a.play();
+    this.act = a;
+    this.actName = name;
+    this.actLoop = loop;
+    this.actReleasing = false;
+  }
+
+  private animate(dt: number): void {
+    const idle = this.idle;
+    const walk = this.walkL;
+    const run = this.runL;
+    const mixer = this.mixer;
+    if (!idle || !walk || !run || !mixer) return;
+
+    // Веса: стоим / шагаем / бежим. Сумма всегда 1 (иначе кости смешиваются с позой покоя).
+    const moving = smooth01((this.curSpeed - MOVE_ON) / (MOVE_FULL - MOVE_ON));
+    const rb = smooth01((this.curSpeed - RUN_FROM) / (RUN_FULL - RUN_FROM));
+    const wIdle = 1 - moving;
+    const wWalk = moving * (1 - rb);
+    const wRun = moving * rb;
+
+    // Фаза шага идёт со скоростью земли: метров в секунду / метров за цикл.
+    const cps = (1 - rb) * (this.curSpeed / STRIDE_WALK) + rb * (this.curSpeed / STRIDE_RUN);
+    this.phase = (this.phase + dt * cps) % 1;
+    walk.lower.time = walk.upper.time = this.phase * walk.duration;
+    run.lower.time = run.upper.time = this.phase * run.duration;
+
+    // Жест: плавно появляется, в конце (или по setStudy(false)) плавно уходит.
+    const act = this.act;
+    if (act) {
+      if (!this.actLoop && !this.actReleasing && act.time >= act.getClip().duration - ACTION_FADE_OUT) {
+        this.actReleasing = true;
+      }
+      const target = this.actReleasing ? 0 : 1;
+      const rate = this.actReleasing ? 1 / ACTION_FADE_OUT : 1 / ACTION_FADE_IN;
+      this.actWeight += Math.sign(target - this.actWeight) * Math.min(Math.abs(target - this.actWeight), rate * dt);
+      if (this.actReleasing && this.actWeight <= 0) {
+        act.stop();
+        this.act = null;
+        this.actWeight = 0;
+        this.actLoop = false;
+        this.actReleasing = false;
+      } else {
+        act.weight = smooth01(this.actWeight);
+      }
+    }
+    const aw = this.act ? smooth01(this.actWeight) : 0;
+
+    idle.lower.weight = wIdle;
+    walk.lower.weight = wWalk;
+    run.lower.weight = wRun;
+    idle.upper.weight = wIdle * (1 - aw);
+    walk.upper.weight = wWalk * (1 - aw);
+    run.upper.weight = wRun * (1 - aw);
+
+    mixer.update(dt);
+  }
+
+  /** Запасной вариант (пока модель не загрузилась): ноги примитивного человечка шагают в такт скорости. */
+  private animateFallback(dt: number): void {
     this.walk += dt * this.curSpeed * 1.8;
     const swing = Math.sin(this.walk) * 0.7 * Math.min(1, this.curSpeed / WALK_SPEED);
     this.legL.rotation.x = swing;
     this.legR.rotation.x = -swing;
-
-    p.y = heightAt(p.x, p.z);
   }
 
   private collide(p: THREE.Vector3): void {

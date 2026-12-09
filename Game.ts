@@ -119,6 +119,8 @@ export class Game {
     sun.position.set(30, 50, 20);
 
     this.player = new Player(this.forest.colliders);
+    // Модель персонажа грузится асинхронно: как только она появилась, сразу собираем её шейдеры, чтобы не было подвиса в игре.
+    this.player.onModelReady = () => this.renderer.compile(this.scene, this.camera);
     this.scene.add(
       hemi, sun, this.forest.group, this.crystal.group, this.creature.group, this.traces.group, this.player.group,
       this.resources.group, this.lab.group, this.scanner.group,
@@ -269,6 +271,7 @@ export class Game {
     this.studying = true;
     this.studyProgress = 0;
     this.creature.frozen = true; // существо замирает и смотрит на игрока
+    this.player.setStudy(true);
     this.hud.setPrompt(null);
     this.hud.setStudy(0);
   }
@@ -276,6 +279,7 @@ export class Game {
   private stopStudy(message: string): void {
     this.studying = false;
     this.creature.frozen = false;
+    this.player.setStudy(false);
     this.hud.setStudy(null);
     this.hud.toast(message);
   }
@@ -283,6 +287,7 @@ export class Game {
   private finishStudy(): void {
     this.studying = false;
     this.creature.frozen = false;
+    this.player.setStudy(false);
     this.hud.setStudy(null);
     if (this.journal.add(ECHOLIS.id)) {
       this.hud.setJournal(this.journal.rows());
@@ -378,6 +383,7 @@ export class Game {
       return true;
     }
     this.resources.collect(spot);
+    this.player.play('collect');
     this.scanner.refresh();
     this.hud.notify('Получено', resourceDef(spot.type).name + ' ×1');
     this.refreshInventory();
@@ -430,6 +436,7 @@ export class Game {
 
   private openLab(): void {
     this.hud.setPrompt(null);
+    this.player.play('interact');
     this.labPanel.show();
     this.hud.toggleLab(true);
   }
@@ -481,6 +488,7 @@ export class Game {
     }
     const res = this.scanner.use(this.player.position, this.perception.mode);
     if (res === 'started') {
+      this.player.play('scan');
       const n = this.scanner.found;
       if (n > 0) this.hud.toast('Эхо-сканер: найдено отголосков — ' + n);
       else if (this.perception.mode === 'other') this.hud.toast('Эхо-сканер: в Ином восприятии эхо и так видно');
@@ -502,6 +510,7 @@ export class Game {
     const on = !this.gear.lanternOn;
     this.gear.setLantern(on);
     this.lantern.setOn(on);
+    this.player.play('lantern');
     this.hud.toast(on ? 'Светильник включён' : 'Светильник выключен');
     this.refreshGear();
     this.saveNow();
