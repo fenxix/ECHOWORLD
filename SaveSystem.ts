@@ -25,7 +25,7 @@ export interface GearSave {
   ingredients: Record<string, number>;
   /** Количество каждого устройства по его id. */
   devices: Record<string, number>;
-  /** Светильник включён. */
+  /** Фонарь включён. */
   lantern: boolean;
 }
 

@@ -28,6 +28,8 @@ export class Hud {
   private readonly modeEl: HTMLElement;
   private readonly qualityEl: HTMLElement;
   private readonly toastEl: HTMLElement;
+  private readonly fadeEl: HTMLElement;
+  private fadeValue = 0;
   private readonly promptEl: HTMLElement;
   private readonly studyEl: HTMLElement;
   private readonly studyBar: HTMLElement;
@@ -62,6 +64,7 @@ export class Hud {
   constructor() {
     this.root.id = 'hud';
     this.root.innerHTML = `
+      <div class="fade"></div>
       <div class="fps">FPS --</div>
       <div class="mode"></div>
       <button class="btn small quality" type="button" tabindex="-1"></button>
@@ -123,6 +126,7 @@ export class Hud {
     this.modeEl = el(this.root, '.mode');
     this.qualityEl = el(this.root, '.quality');
     this.toastEl = el(this.root, '.toast');
+    this.fadeEl = el(this.root, '.fade');
     this.promptEl = el(this.root, '.prompt');
     this.studyEl = el(this.root, '.study');
     this.studyBar = el(this.root, '.study .bar i');
@@ -195,6 +199,14 @@ export class Hud {
 
   setQuality(text: string): void {
     this.qualityEl.textContent = text;
+  }
+
+  /** Затемнение экрана при переходе в лабораторию и обратно: 0 — нет, 1 — чёрный. Пишет в DOM только при смене значения. */
+  setFade(v: number): void {
+    const r = Math.round(Math.min(1, Math.max(0, v)) * 100) / 100;
+    if (r === this.fadeValue) return;
+    this.fadeValue = r;
+    this.fadeEl.style.opacity = String(r);
   }
 
   toast(text: string): void {

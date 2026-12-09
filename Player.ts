@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { heightAt } from './terrain';
 import type { Collider } from './Forest';
+import type { InteriorArea } from './LabInterior';
 
 const WALK_SPEED = 3.6; // м/с (раньше было 5 — стало медленнее на 28%)
 const RUN_SPEED = 6; // зарезервировано под будущий режим бега, пока не используется
@@ -73,6 +74,8 @@ export class Player {
   private vx = 0;
   private vz = 0;
   private curSpeed = 0;
+  /** Пока игрок в лаборатории — её границы и мебель; снаружи null (работает рельеф и лес). */
+  private interior: InteriorArea | null = null;
 
   // анимация (появляется после загрузки модели)
   private mixer: THREE.AnimationMixer | null = null;
@@ -122,6 +125,21 @@ export class Player {
     return this.group.position;
   }
 
+  /** Переключает «где мы»: интерьер лаборатории (плоский пол, стены, мебель) или null — внешний мир. */
+  setInterior(area: InteriorArea | null): void {
+    this.interior = area;
+  }
+
+  /** Поворачивает персонажа лицом в сторону angle (тот же угол, что и у движения: atan2(dx, dz)). */
+  face(angle: number): void {
+    this.heading = angle;
+    this.group.rotation.y = angle;
+  }
+
+  private groundY(x: number, z: number): number {
+    return this.interior ? this.interior.floorY : heightAt(x, z);
+  }
+
   /** Ставит игрока в точку (загрузка сохранения): гасит скорость, учитывает коллизии и рельеф. */
   teleport(x: number, z: number): void {
     const p = this.group.position;
@@ -131,7 +149,7 @@ export class Player {
     this.vz = 0;
     this.curSpeed = 0;
     this.collide(p);
-    p.y = heightAt(p.x, p.z);
+    p.y = this.groundY(p.x, p.z);
   }
 
   /** Текущая скорость, м/с. */
@@ -205,7 +223,7 @@ export class Player {
     if (this.mixer) this.animate(dt);
     else this.animateFallback(dt);
 
-    p.y = heightAt(p.x, p.z);
+    p.y = this.groundY(p.x, p.z);
   }
 
   // ---- загрузка ------------------------------------------------------------------------------------------------
@@ -366,7 +384,39 @@ export class Player {
     this.legR.rotation.x = -swing;
   }
 
+  /** Столкновения в интерьере: прямоугольная мебель и стены комнаты. Скользит вдоль преград, ничего не выделяет. */
+  private collideInterior(p: THREE.Vector3, a: InteriorArea): void {
+    const clamp = THREE.MathUtils.clamp;
+    for (let pass = 0; pass < 2; pass++) {
+      for (const b of a.boxes) {
+        const nx = clamp(p.x, b.x - b.hw, b.x + b.hw); // ближайшая к игроку точка прямоугольника
+        const nz = clamp(p.z, b.z - b.hd, b.z + b.hd);
+        const dx = p.x - nx;
+        const dz = p.z - nz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= RADIUS * RADIUS) continue;
+        if (d2 > 1e-8) {
+          const k = (RADIUS - Math.sqrt(d2)) / Math.sqrt(d2);
+          p.x += dx * k;
+          p.z += dz * k;
+        } else {
+          // центр оказался внутри прямоугольника (например, после телепорта): выталкиваем по короткой оси
+          const px = b.hw - Math.abs(p.x - b.x);
+          const pz = b.hd - Math.abs(p.z - b.z);
+          if (px < pz) p.x += (p.x >= b.x ? 1 : -1) * (px + RADIUS);
+          else p.z += (p.z >= b.z ? 1 : -1) * (pz + RADIUS);
+        }
+      }
+      p.x = clamp(p.x, a.minX + RADIUS, a.maxX - RADIUS);
+      p.z = clamp(p.z, a.minZ + RADIUS, a.maxZ - RADIUS);
+    }
+  }
+
   private collide(p: THREE.Vector3): void {
+    if (this.interior) {
+      this.collideInterior(p, this.interior);
+      return;
+    }
     for (const c of this.colliders) {
       const dx = p.x - c.x;
       const dz = p.z - c.z;

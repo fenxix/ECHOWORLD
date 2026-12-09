@@ -30,7 +30,7 @@ export class Gear {
     return this.deviceCount(id) > 0;
   }
 
-  /** Светильник включён. Без собранного светильника всегда false. */
+  /** Фонарь включён. Без собранного фонаря всегда false. */
   get lanternOn(): boolean {
     return this.lantern && this.has('lantern');
   }

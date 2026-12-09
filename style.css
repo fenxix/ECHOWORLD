@@ -21,6 +21,8 @@ html, body {
   --center-max: calc(100vw - 2 * var(--side) - 16px);
 }
 #hud > * { position: absolute; }
+/* Затемнение при входе в лабораторию и выходе. Первый в разметке — лежит под кнопками, над сценой. */
+.fade { inset: 0; background: #03080b; opacity: 0; pointer-events: none; }
 
 .fps {
   top: calc(10px + env(safe-area-inset-top, 0px));

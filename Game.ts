@@ -16,7 +16,8 @@ import { SaveManager, SAVE_VERSION, type SaveData } from './SaveSystem';
 import { createDefaultBackend } from './SaveStorage';
 import { Gear } from './Gear';
 import { Lab } from './Lab';
-import { LabPanel } from './LabPanel';
+import { LabPanel, type Tab } from './LabPanel';
+import { LabInterior, INTERIOR_SPAWN, type StationId } from './LabInterior';
 import { EchoScanner } from './EchoScanner';
 import { Lantern } from './Lantern';
 import {
@@ -39,6 +40,10 @@ const STUDY_BREAK = 6; // дальше этого изучение прерыв�
 const STUDY_TIME = 3; // длительность изучения, с
 const SAVE_INTERVAL = 10; // как часто сохранять позицию, с
 const SAVE_MIN_MOVE = 0.25; // сдвиг, меньше которого позицию не пересохраняем, м
+// Переход в лабораторию и обратно: дверь открывается, экран темнеет, игрока переставляют, экран светлеет (≈1,05 с).
+const T_OPEN = 0.3; // с: створка отъезжает
+const T_OUT = 0.35; // с: затемнение
+const T_IN = 0.4; // с: осветление
 const IDLE_MOVE = { x: 0, y: 0 }; // пока открыта панель, игрок стоит на месте (общий объект, ничего не создаём каждый кадр)
 
 function loadQuality(): Quality {
@@ -85,8 +90,15 @@ export class Game {
     ]),
   ) as Record<ResourceType, string>;
 
-  private readonly labPromptText =
-    'Войти в лабораторию: ' + (window.matchMedia('(pointer: coarse)').matches ? 'кнопка «Действие»' : 'клавиша E');
+  private readonly actionHint = window.matchMedia('(pointer: coarse)').matches ? 'кнопка «Действие»' : 'клавиша E';
+
+  private readonly labPromptText = 'Открыть дверь лаборатории: ' + this.actionHint;
+
+  private readonly stationPrompts: Record<StationId, string> = {
+    shop: 'Магазин компонентов: ' + this.actionHint,
+    craft: 'Сборка устройств: ' + this.actionHint,
+    exit: 'Выйти наружу: ' + this.actionHint,
+  };
 
   private readonly promptText =
     'Изучить существо: ' + (window.matchMedia('(pointer: coarse)').matches ? 'кнопка «Действие»' : 'клавиша E');
@@ -104,6 +116,13 @@ export class Game {
   private saveDirty = false; // последняя запись не удалась или есть несохранённые изменения
   private saveErrorShown = false;
   private resetting = false; // идёт сброс прогресса: больше ничего не записываем
+
+  // Лаборатория внутри: интерьер строится при первом входе и дальше только прячется/показывается.
+  private interior: LabInterior | null = null;
+  private inside = false;
+  private interiorCompiled = false;
+  private trans: { to: 'inside' | 'outside'; t: number; swapped: boolean } | null = null;
+  private outsideNodes: THREE.Object3D[] = []; // всё внешнее: пока игрок внутри, скрыто и не обновляется
 
   constructor(container: HTMLElement) {
     // Без сглаживания, без теней, без альфы — всё ради скорости на Android.
@@ -126,6 +145,10 @@ export class Game {
       this.resources.group, this.lab.group, this.scanner.group,
     );
     this.player.group.add(this.lantern.group);
+    this.outsideNodes = [
+      this.forest.group, this.crystal.group, this.creature.group, this.traces.group, this.resources.group,
+      this.lab.group, this.scanner.group,
+    ];
 
     this.rig = new CameraRig(this.camera);
     this.input = new Input(this.renderer.domElement, this.hud);
@@ -133,8 +156,8 @@ export class Game {
 
     this.input.onPerception = () => this.togglePerception();
     this.input.onInteract = () => this.interact();
-    this.input.onJournal = () => this.hud.toggleJournal();
-    this.input.onInventory = () => this.hud.toggleInventory();
+    this.input.onJournal = () => { if (!this.trans) this.hud.toggleJournal(); };
+    this.input.onInventory = () => { if (!this.trans) this.hud.toggleInventory(); };
     this.input.onScanner = () => {
       if (!this.hud.labOpen) this.useScanner();
     };
@@ -152,8 +175,8 @@ export class Game {
     this.labPanel.onClose = () => this.hud.toggleLab(false);
     this.hud.onPerception = () => this.togglePerception();
     this.hud.onInteract = () => this.interact();
-    this.hud.onJournal = () => this.hud.toggleJournal();
-    this.hud.onInventory = () => this.hud.toggleInventory();
+    this.hud.onJournal = () => { if (!this.trans) this.hud.toggleJournal(); };
+    this.hud.onInventory = () => { if (!this.trans) this.hud.toggleInventory(); };
     this.hud.onQuality = () => {
       this.quality = ORDER[(ORDER.indexOf(this.quality) + 1) % ORDER.length];
       try {
@@ -211,7 +234,8 @@ export class Game {
       this.fpsTime = 0;
     }
 
-    this.player.update(dt, this.hud.panelOpen ? IDLE_MOVE : this.input.getMove(), this.rig.yaw);
+    // Во время перехода и пока открыта панель игрок стоит на месте.
+    this.player.update(dt, this.hud.panelOpen || this.trans ? IDLE_MOVE : this.input.getMove(), this.rig.yaw);
     this.rig.update(dt, this.player.position, this.input);
     this.perception.update(dt);
     this.lantern.update(dt);
@@ -221,11 +245,20 @@ export class Game {
       this.refreshGear(); // подпись сканера в рюкзаке меняется раз в секунду, не каждый кадр
     }
 
-    const other = this.perception.mode === 'other';
-    this.creature.update(dt, time, this.player.position, other);
-    this.traces.update(dt, time, other, this.player.position);
-    this.updateStudy(dt, other);
-    if (other) this.crystal.update(time);
+    if (this.trans) this.updateTransition(dt);
+    if (this.inside) {
+      // Внешний мир стоит на паузе (существо, следы, кристалл не обновляются) и не рисуется.
+      this.interior?.update(dt, time);
+      this.updateInsidePrompt();
+    } else {
+      this.lab.update(dt);
+      const other = this.perception.mode === 'other';
+      this.creature.update(dt, time, this.player.position, other);
+      this.traces.update(dt, time, other, this.player.position);
+      if (this.trans) this.hud.setPrompt(null);
+      else this.updateStudy(dt, other);
+      if (other) this.crystal.update(time);
+    }
 
     // Автосохранение позиции: раз в SAVE_INTERVAL секунд и только если игрок сдвинулся.
     this.saveTimer += Math.min(raw, 1);
@@ -297,12 +330,24 @@ export class Game {
   }
 
   private togglePerception(): void {
+    if (this.trans) return;
+    if (this.inside) {
+      this.hud.toast('В лаборатории восприятие не меняется');
+      return;
+    }
     this.perception.toggle();
     this.saveNow();
   }
 
-  private snapshot(): SaveData {
+  /** Где сохранять игрока. Интерьер в сохранения не пишется: если игрок внутри, он будет у двери лаборатории снаружи. */
+  private savePosition(): { x: number; z: number } {
+    if (this.inside) return { x: this.lab.exitX, z: this.lab.exitZ };
     const p = this.player.position;
+    return { x: p.x, z: p.z };
+  }
+
+  private snapshot(): SaveData {
+    const p = this.savePosition();
     return {
       version: SAVE_VERSION,
       savedAt: Date.now(),
@@ -320,8 +365,9 @@ export class Game {
     this.saveDirty = !ok;
     this.saveTimer = 0;
     if (ok) {
-      this.savedX = this.player.position.x;
-      this.savedZ = this.player.position.z;
+      const p = this.savePosition();
+      this.savedX = p.x;
+      this.savedZ = p.z;
       this.saveErrorShown = false;
     } else if (this.saves.persistent && !this.saveErrorShown) {
       this.saveErrorShown = true;
@@ -331,7 +377,7 @@ export class Game {
 
   /** Пишет только если что-то изменилось: игрок заметно сдвинулся или прошлая запись не удалась. */
   private saveIfChanged(): void {
-    const p = this.player.position;
+    const p = this.savePosition();
     const moved = Math.hypot(p.x - this.savedX, p.z - this.savedZ) > SAVE_MIN_MOVE;
     if (this.saveDirty || moved) this.saveNow();
   }
@@ -396,16 +442,20 @@ export class Game {
   }
 
   private interact(): void {
-    if (this.hud.panelOpen) return; // пока открыта панель, игровые действия не нужны
+    if (this.hud.panelOpen || this.trans) return; // пока открыта панель или идёт переход, игровые действия не нужны
+    if (this.inside) {
+      this.interactInside();
+      return;
+    }
     // Существо, которое можно изучить, важнее ресурса; во всех остальных случаях сначала пробуем собрать.
     const studyable =
       this.perception.mode === 'other' && this.creatureDistance() < INTERACT_RANGE && !this.journal.has(ECHOLIS.id);
     if (!studyable && this.tryCollect()) return;
 
-    // Вход в лабораторию: у двери, если рядом нет существа, которое можно изучить, и нечего подбирать.
+    // Дверь лаборатории: у двери, если рядом нет существа, которое можно изучить, и нечего подбирать.
     const pos = this.player.position;
-    if (!studyable && this.lab.nearDoor(pos.x, pos.z)) {
-      this.openLab();
+    if (!studyable && !this.studying && this.lab.nearDoor(pos.x, pos.z)) {
+      this.beginTransition('inside');
       return;
     }
 
@@ -434,11 +484,116 @@ export class Game {
     return this.lab.nearDoor(p.x, p.z) ? this.labPromptText : null;
   }
 
-  private openLab(): void {
+  private openLab(tab: Tab): void {
     this.hud.setPrompt(null);
     this.player.play('interact');
-    this.labPanel.show();
+    this.labPanel.show(tab);
     this.hud.toggleLab(true);
+  }
+
+  // ---- вход в лабораторию и выход ------------------------------------------------------------------------------
+
+  private interactInside(): void {
+    const p = this.player.position;
+    const st = this.interior?.stationAt(p.x, p.z) ?? null;
+    if (!st) {
+      this.hud.toast('Рядом ничего нет');
+    } else if (st.id === 'exit') {
+      this.beginTransition('outside');
+    } else {
+      this.openLab(st.id === 'shop' ? 'shop' : 'craft'); // магазин и сборка — те же окна, что и раньше
+    }
+  }
+
+  private updateInsidePrompt(): void {
+    if (this.trans || this.hud.panelOpen || !this.interior) {
+      this.hud.setPrompt(null);
+      return;
+    }
+    const p = this.player.position;
+    const st = this.interior.stationAt(p.x, p.z);
+    this.hud.setPrompt(st ? this.stationPrompts[st.id] : null);
+  }
+
+  /** Интерьер строится один раз при первом входе — в момент полной темноты, чтобы не было подвиса на глазах. */
+  private ensureInterior(): LabInterior {
+    if (!this.interior) {
+      this.interior = new LabInterior();
+      this.scene.add(this.interior.group);
+    }
+    return this.interior;
+  }
+
+  private beginTransition(to: 'inside' | 'outside'): void {
+    if (this.trans) return;
+    if (to === 'inside') {
+      this.lab.setDoorOpen(true);
+    } else {
+      this.interior?.setExitOpen(true);
+    }
+    this.player.play('interact');
+    this.hud.setPrompt(null);
+    this.trans = { to, t: 0, swapped: false };
+  }
+
+  /** Шаг перехода. Сцена меняется ровно в момент полной темноты, поэтому скачка камеры не видно. */
+  private updateTransition(dt: number): void {
+    const tr = this.trans;
+    if (!tr) return;
+    tr.t += dt;
+    let fade = 0;
+    if (tr.t >= T_OPEN + T_OUT) {
+      if (!tr.swapped) {
+        tr.swapped = true;
+        this.swapArea(tr.to);
+        fade = 1;
+      } else {
+        fade = 1 - (tr.t - T_OPEN - T_OUT) / T_IN;
+      }
+    } else if (tr.t >= T_OPEN) {
+      fade = (tr.t - T_OPEN) / T_OUT;
+    }
+    if (tr.t >= T_OPEN + T_OUT + T_IN) {
+      this.trans = null;
+      this.hud.setFade(0);
+      if (tr.to === 'outside') this.lab.setDoorOpen(false); // дверь лаборатории закрывается за вышедшим игроком
+      return;
+    }
+    this.hud.setFade(fade * fade * (3 - 2 * fade));
+  }
+
+  /** Переставляет игрока и камеру между внешним миром и интерьером. Внешний мир при этом не меняется. */
+  private swapArea(to: 'inside' | 'outside'): void {
+    if (to === 'inside') {
+      const it = this.ensureInterior();
+      this.inside = true;
+      for (const n of this.outsideNodes) n.visible = false;
+      it.group.visible = true;
+      this.lab.setDoorOpen(false, true);
+      it.setExitOpen(false, true);
+      this.perception.setInterior(true);
+      this.player.setInterior(it.area);
+      this.player.teleport(INTERIOR_SPAWN.x, INTERIOR_SPAWN.z);
+      this.player.face(Math.PI); // лицом на север, вглубь комнаты
+      this.rig.setBounds(it.area);
+      this.rig.yaw = 0; // камера за спиной
+      if (!this.interiorCompiled) {
+        this.interiorCompiled = true;
+        this.renderer.compile(this.scene, this.camera); // шейдеры собираем в темноте, а не в игре
+      }
+    } else {
+      this.inside = false;
+      if (this.interior) this.interior.group.visible = false;
+      for (const n of this.outsideNodes) n.visible = true;
+      this.perception.setInterior(false);
+      this.player.setInterior(null);
+      this.player.teleport(this.lab.exitX, this.lab.exitZ);
+      this.player.face(this.lab.yaw); // лицом от двери
+      this.rig.setBounds(null);
+      this.rig.yaw = this.lab.yaw + Math.PI;
+      this.lab.setDoorOpen(true, true); // дверь распахнута: игрок только что из неё вышел
+    }
+    this.rig.update(1, this.player.position, this.input); // камера сразу на месте, без проезда
   }
 
   /** Покупка ингредиента: логика в Gear, здесь — сообщения и обновление интерфейса. */
@@ -482,6 +637,11 @@ export class Game {
   }
 
   private useScanner(): void {
+    if (this.trans) return;
+    if (this.inside) {
+      this.hud.toast('Эхо-сканер работает только снаружи');
+      return;
+    }
     if (!this.gear.has('echo_scanner')) {
       this.hud.toast('Эхо-сканер ещё не собран');
       return;
@@ -503,21 +663,22 @@ export class Game {
   }
 
   private toggleLantern(): void {
+    if (this.trans) return;
     if (!this.gear.has('lantern')) {
-      this.hud.toast('Светильник ещё не собран');
+      this.hud.toast('Фонарь ещё не собран');
       return;
     }
     const on = !this.gear.lanternOn;
     this.gear.setLantern(on);
     this.lantern.setOn(on);
     this.player.play('lantern');
-    this.hud.toast(on ? 'Светильник включён' : 'Светильник выключен');
+    this.hud.toast(on ? 'Фонарь включён' : 'Фонарь выключен');
     this.refreshGear();
     this.saveNow();
   }
 
   /**
-   * Приводит светильник в соответствие с состоянием игры: свет подключается к сцене один раз, когда светильник
+   * Приводит фонарь в соответствие с состоянием игры: свет подключается к сцене один раз, когда фонарь
    * появился у игрока. При сборке шейдеры собираются сразу (compile), пока открыто окно лаборатории, а не в игре.
    */
   private applyLantern(instant: boolean): void {

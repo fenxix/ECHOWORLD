@@ -27,6 +27,11 @@ const look = (bg: number, density: number, sky: number, ground: number, hemi: nu
 
 const NORMAL = look(0x8fb09f, 0.028, 0xe3f4e8, 0x3c4a2e, 1.0, 0xfff0cc, 1.1);
 const OTHER = look(0x2b1f55, 0.034, 0x9a88ff, 0x1a1236, 0.9, 0x7ff0ff, 0.7);
+/**
+ * Свет в лаборатории: прохладный, мягкий, статичный. Лабораторные материалы тёмные, поэтому полусфера
+ * ярче, чем снаружи. Если интерьер выглядит слишком тёмным или блёклым — меняйте hemi и sunI здесь.
+ */
+const INTERIOR = look(0x0c1317, 0.01, 0xd5f3f8, 0x23323a, 2.4, 0xcfeaff, 0.9);
 
 /**
  * Переключает восприятие: включает/выключает слой камеры и плавно меняет
@@ -39,6 +44,7 @@ export class Perception {
   private readonly bg = new THREE.Color();
   private t = 0;
   private goal = 0;
+  private interior = false;
 
   constructor(
     scene: THREE.Scene,
@@ -69,6 +75,13 @@ export class Perception {
     this.onChange(mode);
   }
 
+  /** Внутри лаборатории включается собственный свет; при выходе возвращается обычный вид (или Иное восприятие). */
+  setInterior(on: boolean): void {
+    if (this.interior === on) return;
+    this.interior = on;
+    this.apply();
+  }
+
   update(dt: number): void {
     if (this.t === this.goal) return;
     const step = dt / 0.7;
@@ -77,6 +90,17 @@ export class Perception {
   }
 
   private apply(): void {
+    if (this.interior) {
+      this.bg.copy(INTERIOR.bg);
+      this.fog.color.copy(INTERIOR.bg);
+      this.fog.density = INTERIOR.density;
+      this.hemi.color.copy(INTERIOR.sky);
+      this.hemi.groundColor.copy(INTERIOR.ground);
+      this.hemi.intensity = INTERIOR.hemi;
+      this.sun.color.copy(INTERIOR.sun);
+      this.sun.intensity = INTERIOR.sunI;
+      return;
+    }
     const k = this.t * this.t * (3 - 2 * this.t);
     this.bg.lerpColors(NORMAL.bg, OTHER.bg, k);
     this.fog.color.copy(this.bg);

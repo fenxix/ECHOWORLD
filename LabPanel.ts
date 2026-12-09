@@ -12,7 +12,7 @@ export interface LabState {
 }
 
 export type MessageKind = 'ok' | 'warn';
-type Tab = 'shop' | 'craft';
+export type Tab = 'shop' | 'craft';
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -122,10 +122,11 @@ export class LabPanel {
     this.refresh();
   }
 
-  /** Вызывать при открытии: свежие числа и чистое сообщение. */
-  show(): void {
+  /** Вызывать при открытии: свежие числа и чистое сообщение. tab — сразу открыть нужную вкладку (иначе остаётся прежняя). */
+  show(tab?: Tab): void {
     window.clearTimeout(this.msgTimer);
     this.msg.className = 'labmsg';
+    if (tab) this.setTab(tab);
     this.refresh();
   }
 

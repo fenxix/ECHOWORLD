@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { heightAt } from './terrain';
 import type { Collider } from './Forest';
+import { SlidingDoor } from './SlidingDoor';
 
 const W = 5.2; // ширина здания, м (локальная ось X)
 const D = 4.2; // глубина, м (локальная ось Z); вход — на стороне +Z
@@ -40,9 +41,9 @@ function signTexture(): THREE.CanvasTexture {
 
 /**
  * Лаборатория на базе — небольшое стилизованное здание из примитивов.
- * Вход на стороне +Z, открытый проём светится. Здание твёрдое: к нему подходят снаружи,
- * а «вход» — это точка перед дверью (см. nearDoor), где игрок нажимает «Действие».
- * Всё создаётся один раз; в кадре здание не обновляется (без анимаций и без своего света).
+ * Вход на стороне +Z. Здание твёрдое: к нему подходят снаружи, а «вход» — это точка перед дверью
+ * (см. nearDoor), где игрок нажимает «Действие»: дверь отъезжает вбок, и игрок попадает в интерьер
+ * (LabInterior). Всё создаётся один раз; в кадре двигается только створка двери, и только пока она едет.
  */
 export class Lab {
   readonly group = new THREE.Group();
@@ -51,6 +52,12 @@ export class Lab {
   readonly z: number;
   readonly doorX: number;
   readonly doorZ: number;
+  /** Поворот здания: в эту сторону смотрит дверь (локальная +Z). Игрок, выходя, смотрит туда же. */
+  readonly yaw: number;
+  /** Куда ставится игрок, когда выходит из лаборатории: чуть дальше точки входа, лицом от двери. */
+  readonly exitX: number;
+  readonly exitZ: number;
+  private door!: SlidingDoor;
 
   /**
    * colliders — общий список кругов леса (сюда добавляются стены).
@@ -66,6 +73,9 @@ export class Lab {
     const c = Math.cos(yaw);
     this.doorX = this.x + s * DOOR_DIST;
     this.doorZ = this.z + c * DOOR_DIST;
+    this.yaw = yaw;
+    this.exitX = this.x + s * (DOOR_DIST + 0.5);
+    this.exitZ = this.z + c * (DOOR_DIST + 0.5);
 
     // Основание ставим по самой высокой точке под зданием, чтобы оно не уходило в склон.
     let top = -Infinity;
@@ -87,6 +97,16 @@ export class Lab {
         colliders.push({ x: this.x + lx * c + lz * s, z: this.z - lx * s + lz * c, r: 1.35 });
       }
     }
+  }
+
+  /** Открывает или закрывает дверь; instant — без анимации (когда здания не видно). */
+  setDoorOpen(open: boolean, instant = false): void {
+    this.door.setOpen(open, instant);
+  }
+
+  /** Каждый кадр, пока игрок снаружи. В покое почти ничего не делает. */
+  update(dt: number): void {
+    this.door.update(dt);
   }
 
   /** Игрок достаточно близко к двери, чтобы войти. Без выделения памяти. */
@@ -164,6 +184,10 @@ export class Lab {
     box(sideW, H, T, -(DOOR_W / 2 + sideW / 2), wy, D / 2 - T / 2, wall);
     box(sideW, H, T, DOOR_W / 2 + sideW / 2, wy, D / 2 - T / 2, wall);
     box(DOOR_W, H - DOOR_H, T, 0, 0.06 + DOOR_H + (H - DOOR_H) / 2, D / 2 - T / 2, wall);
+
+    // Створка двери: тоньше стены, отъезжает вбок и прячется в левом куске стены.
+    const leaf = box(DOOR_W - 0.04, DOOR_H, 0.1, 0, 0.06 + DOOR_H / 2, D / 2 - T / 2, trim);
+    this.door = new SlidingDoor(leaf, -DOOR_W);
 
     // Светящаяся рамка двери.
     box(0.08, DOOR_H, 0.1, -DOOR_W / 2 - 0.04, 0.06 + DOOR_H / 2, D / 2 + 0.02, glow);

@@ -73,7 +73,7 @@ export const DEVICE_DEFS: readonly DeviceDef[] = [
     maxOwned: 1,
   },
   {
-    id: 'lantern', name: 'Светильник', icon: 'lantern',
+    id: 'lantern', name: 'Фонарь', icon: 'lantern',
     desc: 'Переносной источник мягкого света.',
     effect: 'Создаёт мягкое освещение вокруг игрока. Включается и выключается в рюкзаке или клавишей F.',
     needs: [{ id: 'casing', n: 1 }, { id: 'light_cell', n: 1 }, { id: 'connectors', n: 1 }],
