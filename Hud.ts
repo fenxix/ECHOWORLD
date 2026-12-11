@@ -15,7 +15,6 @@ export class Hud {
   readonly joy = { x: 0, y: 0 };
   onPerception: () => void = () => {};
   onInteract: () => void = () => {};
-  onQuality: () => void = () => {};
   onJournal: () => void = () => {};
   onNewGame: () => void = () => {};
   onInventory: () => void = () => {};
@@ -25,8 +24,8 @@ export class Hud {
 
   private readonly root = document.createElement('div');
   private readonly fpsEl: HTMLElement;
+  private readonly perceptionBtn: HTMLElement;
   private readonly modeEl: HTMLElement;
-  private readonly qualityEl: HTMLElement;
   private readonly toastEl: HTMLElement;
   private readonly fadeEl: HTMLElement;
   private fadeValue = 0;
@@ -67,7 +66,6 @@ export class Hud {
       <div class="fade"></div>
       <div class="fps">FPS --</div>
       <div class="mode"></div>
-      <button class="btn small quality" type="button" tabindex="-1"></button>
       <button class="btn small journal-btn" type="button" tabindex="-1">Журнал</button>
       <button class="btn small settings-btn" type="button" tabindex="-1">Настройки</button>
       <div class="joy"><div class="knob"></div></div>
@@ -123,8 +121,8 @@ export class Hud {
     document.body.appendChild(this.root);
 
     this.fpsEl = el(this.root, '.fps');
+    this.perceptionBtn = el(this.root, '.perception');
     this.modeEl = el(this.root, '.mode');
-    this.qualityEl = el(this.root, '.quality');
     this.toastEl = el(this.root, '.toast');
     this.fadeEl = el(this.root, '.fade');
     this.promptEl = el(this.root, '.prompt');
@@ -154,9 +152,8 @@ export class Hud {
     this.newGameBtn = el(this.root, '.settings .newgame');
     this.confirmEl = el(this.root, '.settings .confirm');
 
-    this.bind(this.qualityEl, () => this.onQuality());
     this.bind(el(this.root, '.interact'), () => this.onInteract());
-    this.bind(el(this.root, '.perception'), () => this.onPerception());
+    this.bind(this.perceptionBtn, () => this.onPerception());
     this.bind(el(this.root, '.journal-btn'), () => this.onJournal());
     this.bind(el(this.root, '.journal .close'), () => this.toggleJournal(false));
     // Тап по затемнённому фону вокруг панели тоже закрывает журнал.
@@ -197,8 +194,12 @@ export class Hud {
     this.modeEl.textContent = mode === 'other' ? 'Иное восприятие' : 'Обычное восприятие';
   }
 
-  setQuality(text: string): void {
-    this.qualityEl.textContent = text;
+  /**
+   * Показывает или прячет кнопку «Восприятие». Сейчас она нужна для бета-тестирования; в финальной игре восприятие
+   * выбирается при создании мира: Game передаёт сюда perception.canSwitch, и кнопка скроется сама, HUD менять не придётся.
+   */
+  setPerceptionSwitch(on: boolean): void {
+    this.perceptionBtn.classList.toggle('hidden', !on);
   }
 
   /** Затемнение экрана при переходе в лабораторию и обратно: 0 — нет, 1 — чёрный. Пишет в DOM только при смене значения. */

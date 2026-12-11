@@ -53,7 +53,6 @@ html, body {
   min-width: 44px; min-height: 44px; /* удобная область касания на телефоне */
 }
 
-.btn.small.journal-btn { top: calc(58px + env(safe-area-inset-top, 0px)); }
 
 .joy {
   left: calc(var(--edge) + env(safe-area-inset-left, 0px));

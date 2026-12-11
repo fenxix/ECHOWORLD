@@ -2,6 +2,18 @@ import * as THREE from 'three';
 
 export type PerceptionMode = 'normal' | 'other';
 
+export const isPerceptionMode = (v: unknown): v is PerceptionMode => v === 'normal' || v === 'other';
+
+/**
+ * Кто решает, какое восприятие у игрока.
+ *  'free'  — БЕТА: игрок свободно переключает режимы кнопкой или клавишей (нужно для тестирования).
+ *  'bound' — ФИНАЛ: режим выбирается при создании мира и закреплён за миром и персонажем; переключения нет.
+ * Чтобы выключить тестовое переключение, достаточно сменить PERCEPTION_POLICY на 'bound'
+ * (или передать 'bound' в конструктор). Сама система Perception, слои и видимость при этом не меняются.
+ */
+export type PerceptionPolicy = 'free' | 'bound';
+export const PERCEPTION_POLICY: PerceptionPolicy = 'free';
+
 /** Слой, который видно только в Ином восприятии. Одна сцена, без дублей. */
 export const OTHER_LAYER = 1;
 
@@ -46,23 +58,47 @@ export class Perception {
   private goal = 0;
   private interior = false;
 
+  /** Политика выбора восприятия. Меняется через bindToWorld() или в конструкторе. */
+  policy: PerceptionPolicy;
+
   constructor(
     scene: THREE.Scene,
     private readonly fog: THREE.FogExp2,
     private readonly camera: THREE.Camera,
     private readonly hemi: THREE.HemisphereLight,
     private readonly sun: THREE.DirectionalLight,
+    policy: PerceptionPolicy = PERCEPTION_POLICY,
   ) {
+    this.policy = policy;
     scene.background = this.bg;
     this.apply();
   }
 
-  toggle(): void {
+  /** Можно ли сейчас переключать восприятие вручную. В бете — да, в финале — нет. */
+  get canSwitch(): boolean {
+    return this.policy === 'free';
+  }
+
+  /**
+   * Закрепляет восприятие за миром: ставит режим мгновенно и запрещает ручное переключение.
+   * Это точка входа для будущего создания мира: игрок выбирает режим, мир сохраняет его у себя,
+   * при загрузке мира вызывается bindToWorld(сохранённый режим). Второй игрок в том же мире получит
+   * свой экземпляр Perception со своим режимом: у каждого своя камера и свои слои, мир физически один.
+   */
+  bindToWorld(mode: PerceptionMode): void {
+    this.policy = 'bound';
+    this.restore(mode);
+  }
+
+  /** Ручное переключение. В режиме 'bound' ничего не делает и возвращает false. */
+  toggle(): boolean {
+    if (!this.canSwitch) return false;
     this.mode = this.mode === 'normal' ? 'other' : 'normal';
     this.goal = this.mode === 'other' ? 1 : 0;
     if (this.mode === 'other') this.camera.layers.enable(OTHER_LAYER);
     else this.camera.layers.disable(OTHER_LAYER);
     this.onChange(this.mode);
+    return true;
   }
 
   /** Мгновенно включает режим без анимации перехода (загрузка сохранения). */

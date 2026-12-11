@@ -20,7 +20,7 @@ import { LabPanel, type Tab } from './LabPanel';
 import { LabInterior, INTERIOR_SPAWN, type StationId } from './LabInterior';
 import { EchoScanner } from './EchoScanner';
 import { Lantern } from './Lantern';
-import { settings, update, onSettings } from './settings';
+import { settings, onSettings } from './settings';
 import {
   DEVICE_DEFS, deviceDef, describeIngredients, describeResources, ingredientDef, missingIngredients,
   missingResources, type DeviceId, type DeviceRow, type IngredientId,
@@ -34,7 +34,6 @@ const QUALITY: Record<Quality, { label: string; pixelRatio: number; far: number;
   medium: { label: 'Средняя', pixelRatio: 1, far: 80, grass: 900, fx: 14 },
   high: { label: 'Высокая', pixelRatio: 1.5, far: 110, grass: 1600, fx: 20 },
 };
-const ORDER: Quality[] = ['low', 'medium', 'high'];
 
 const INTERACT_RANGE = 3.8; // с какого расстояния можно начать изучение, м
 const STUDY_BREAK = 6; // дальше этого изучение прерывается, м
@@ -144,6 +143,8 @@ export class Game {
     this.rig = new CameraRig(this.camera);
     this.input = new Input(this.renderer.domElement, this.hud);
     this.perception = new Perception(this.scene, fog, this.camera, hemi, sun);
+    // Бета: кнопка и клавиша переключения восприятия работают. В финале Perception.policy = 'bound' скроет кнопку сам.
+    this.hud.setPerceptionSwitch(this.perception.canSwitch);
 
     this.input.onPerception = () => this.togglePerception();
     this.input.onInteract = () => this.interact();
@@ -168,9 +169,6 @@ export class Game {
     this.hud.onInteract = () => this.interact();
     this.hud.onJournal = () => { if (!this.trans) this.hud.toggleJournal(); };
     this.hud.onInventory = () => { if (!this.trans) this.hud.toggleInventory(); };
-    this.hud.onQuality = () => {
-      update({ quality: ORDER[(ORDER.indexOf(settings.quality) + 1) % ORDER.length] });
-    };
     onSettings(() => {
       this.applyQuality();
       if (this.paused) this.renderer.render(this.scene, this.camera);
@@ -338,12 +336,12 @@ export class Game {
 
   private togglePerception(): void {
     if (this.trans) return;
+    if (!this.perception.canSwitch) return;
     if (this.inside) {
       this.hud.toast('В лаборатории восприятие не меняется');
       return;
     }
-    this.perception.toggle();
-    this.saveNow();
+    if (this.perception.toggle()) this.saveNow();
   }
 
   /** Где сохранять игрока. Интерьер в сохранения не пишется: если игрок внутри, он будет у двери лаборатории снаружи. */
@@ -722,7 +720,6 @@ export class Game {
     this.camera.far = q.far;
     this.forest.setGrassCount(q.grass);
     this.traces.setDensity(q.fx);
-    this.hud.setQuality('Графика: ' + q.label);
     this.resize();
   }
 

@@ -4,13 +4,14 @@
 #menu .bg{position:absolute;inset:0;overflow:hidden;background:#04121c 70% bottom/cover}
 #menu.ingame .bg{display:none}
 #menu.ingame{background:rgba(2,10,18,.82)}
-#menu .hero{position:absolute;right:8%;bottom:3%;height:52%}
+#menu .hero{position:absolute;right:8%;bottom:3%;height:52%;filter:drop-shadow(0 6px 16px rgba(1,8,14,.6));-webkit-mask-image:linear-gradient(#000 86%,transparent 99%);mask-image:linear-gradient(#000 86%,transparent 99%)}
 #menu .fog{position:absolute;left:-50%;width:200%;bottom:-5%;height:40%;background:radial-gradient(ellipse at 30% 60%,#7fd8d633,transparent 45%),radial-gradient(ellipse at 70% 50%,#9fc8e030,transparent 40%);animation:drift 24s ease-in-out infinite alternate}
 #menu .fog.two{bottom:18%;animation-duration:37s;animation-direction:alternate-reverse}
 @keyframes drift{to{transform:translateX(18%)}}
 #menu .bg b{position:absolute;width:3px;height:3px;border-radius:50%;background:#8ffff0;box-shadow:0 0 8px #4ff;animation:float 9s infinite}
 @keyframes float{0%,100%{opacity:0}50%{opacity:.8;transform:translateY(-30px)}}
-#menu .screen{position:absolute;top:0;bottom:0;left:0;width:min(420px,100%);box-sizing:border-box;overflow-y:auto;touch-action:pan-y;display:flex;flex-direction:column;gap:10px;padding:max(16px,env(safe-area-inset-top)) 20px 20px max(20px,env(safe-area-inset-left));background:linear-gradient(90deg,#020a12e6 60%,transparent)}
+#menu .bg::after{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 34% 16% at 82% 100%,rgba(130,205,205,.14),transparent 72%),radial-gradient(ellipse 90% 85% at 60% 46%,transparent 52%,rgba(1,6,12,.22) 78%,rgba(1,6,12,.5) 100%),linear-gradient(0deg,rgba(1,6,12,.34),transparent 26%),linear-gradient(90deg,rgba(2,9,16,.64) 0,rgba(2,9,16,.58) 10%,rgba(2,9,16,.47) 22%,rgba(2,9,16,.34) 34%,rgba(2,9,16,.22) 46%,rgba(2,9,16,.12) 58%,rgba(2,9,16,.05) 70%,rgba(2,9,16,.015) 80%,transparent 90%)}
+#menu .screen{position:absolute;top:0;bottom:0;left:0;width:min(420px,100%);box-sizing:border-box;overflow-y:auto;touch-action:pan-y;display:flex;flex-direction:column;gap:10px;padding:max(16px,env(safe-area-inset-top)) 20px 20px max(20px,env(safe-area-inset-left))}
 #menu .screen>:first-child{margin-top:auto}
 #menu .screen>:last-child{margin-bottom:auto}
 #menu .screen>*{flex-shrink:0}
@@ -28,7 +29,7 @@
 #veil{position:fixed;inset:0;z-index:40;background:#000;opacity:0;pointer-events:none;transition:opacity .35s}
 #veil.on{opacity:1;pointer-events:auto}
 body.in-menu #rotate,#hud .settings-btn,body.no-fps .fps,body.no-hints .prompt{display:none!important}
-.btn.small.pause-btn{top:calc(106px + env(safe-area-inset-top,0px))}
+.btn.small.pause-btn{top:calc(58px + env(safe-area-inset-top,0px))}
 #hud .actions,#hud .quick{zoom:var(--ui-scale,1)}
 #hud .joy{scale:var(--joy-scale,1);transform-origin:bottom left}
-@media (orientation:portrait){#menu .screen{width:100%;background:linear-gradient(#020a12cc,#020a1266)}#menu .hero{height:28%;right:4%;opacity:.8}}
+@media (orientation:portrait){#menu .screen{width:100%}#menu .bg::after{background:radial-gradient(ellipse 34% 12% at 78% 100%,rgba(130,205,205,.14),transparent 72%),radial-gradient(ellipse 100% 90% at 50% 50%,transparent 55%,rgba(1,6,12,.4) 100%),linear-gradient(180deg,rgba(2,9,16,.5) 0,rgba(2,9,16,.5) 30%,rgba(2,9,16,.42) 60%,rgba(2,9,16,.3) 85%,rgba(2,9,16,.22) 100%)}#menu .hero{height:28%;right:4%;opacity:.8}}
