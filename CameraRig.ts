@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { heightAt } from './terrain';
+import { settings } from './settings';
 import type { Input } from './Input';
 
 const { clamp } = THREE.MathUtils;
@@ -34,8 +35,8 @@ export class CameraRig {
   }
 
   update(dt: number, focus: THREE.Vector3, input: Input): void {
-    this.yaw -= input.lookDX * 0.005;
-    this.pitch = clamp(this.pitch + input.lookDY * 0.005, 0.08, 1.35);
+    this.yaw -= input.lookDX * 0.00005 * settings.sensitivity;
+    this.pitch = clamp(this.pitch + input.lookDY * 0.00005 * settings.sensitivity, 0.08, 1.35);
     this.distance = clamp(this.distance + input.zoom * 0.005, 3.5, 11);
     input.lookDX = 0;
     input.lookDY = 0;

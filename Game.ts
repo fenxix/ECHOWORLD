@@ -20,6 +20,7 @@ import { LabPanel, type Tab } from './LabPanel';
 import { LabInterior, INTERIOR_SPAWN, type StationId } from './LabInterior';
 import { EchoScanner } from './EchoScanner';
 import { Lantern } from './Lantern';
+import { settings, update, onSettings } from './settings';
 import {
   DEVICE_DEFS, deviceDef, describeIngredients, describeResources, ingredientDef, missingIngredients,
   missingResources, type DeviceId, type DeviceRow, type IngredientId,
@@ -45,16 +46,6 @@ const T_OPEN = 0.3; // с: створка отъезжает
 const T_OUT = 0.35; // с: затемнение
 const T_IN = 0.4; // с: осветление
 const IDLE_MOVE = { x: 0, y: 0 }; // пока открыта панель, игрок стоит на месте (общий объект, ничего не создаём каждый кадр)
-
-function loadQuality(): Quality {
-  try {
-    const v = localStorage.getItem('echo.quality');
-    if (v === 'low' || v === 'medium' || v === 'high') return v;
-  } catch {
-    /* localStorage может быть недоступен */
-  }
-  return 'medium';
-}
 
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;
@@ -103,7 +94,7 @@ export class Game {
   private readonly promptText =
     'Изучить существо: ' + (window.matchMedia('(pointer: coarse)').matches ? 'кнопка «Действие»' : 'клавиша E');
 
-  private quality: Quality = loadQuality();
+  private paused = false;
   private last = 0;
   private fpsFrames = 0;
   private fpsTime = 0;
@@ -178,14 +169,12 @@ export class Game {
     this.hud.onJournal = () => { if (!this.trans) this.hud.toggleJournal(); };
     this.hud.onInventory = () => { if (!this.trans) this.hud.toggleInventory(); };
     this.hud.onQuality = () => {
-      this.quality = ORDER[(ORDER.indexOf(this.quality) + 1) % ORDER.length];
-      try {
-        localStorage.setItem('echo.quality', this.quality);
-      } catch {
-        /* ignore */
-      }
-      this.applyQuality();
+      update({ quality: ORDER[(ORDER.indexOf(settings.quality) + 1) % ORDER.length] });
     };
+    onSettings(() => {
+      this.applyQuality();
+      if (this.paused) this.renderer.render(this.scene, this.camera);
+    });
     this.perception.onChange = (mode) => {
       this.hud.setMode(mode);
       this.resources.setMode(mode);
@@ -203,7 +192,7 @@ export class Game {
 
     // Запись при уходе со страницы. На телефонах надёжнее всего visibilitychange/pagehide,
     // beforeunload — на всякий случай для десктопа.
-    const flush = (): void => this.saveIfChanged();
+    const flush = (): void => { if (settings.autosave) this.saveIfChanged(); };
     window.addEventListener('pagehide', flush);
     window.addEventListener('beforeunload', flush);
     document.addEventListener('visibilitychange', () => {
@@ -218,6 +207,24 @@ export class Game {
   start(): void {
     this.last = performance.now();
     this.renderer.setAnimationLoop(this.tick);
+  }
+
+  pause(): void {
+    this.paused = true;
+    this.renderer.setAnimationLoop(null);
+    this.input.reset();
+  }
+
+  resume(): void {
+    this.paused = false;
+    this.input.reset();
+    this.start();
+  }
+
+  /** Сохранение перед выходом в меню; false — прогресс не переживёт перезагрузку. */
+  save(): boolean {
+    this.saveNow();
+    return !this.saveDirty && this.saves.persistent;
   }
 
   private readonly tick = (now: number): void => {
@@ -264,7 +271,7 @@ export class Game {
     this.saveTimer += Math.min(raw, 1);
     if (this.saveTimer >= SAVE_INTERVAL) {
       this.saveTimer = 0;
-      this.saveIfChanged();
+      if (settings.autosave) this.saveIfChanged();
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -443,6 +450,7 @@ export class Game {
 
   private interact(): void {
     if (this.hud.panelOpen || this.trans) return; // пока открыта панель или идёт переход, игровые действия не нужны
+    if (settings.vibration) navigator.vibrate?.(15);
     if (this.inside) {
       this.interactInside();
       return;
@@ -709,7 +717,7 @@ export class Game {
   }
 
   private applyQuality(): void {
-    const q = QUALITY[this.quality];
+    const q = QUALITY[settings.quality];
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.pixelRatio));
     this.camera.far = q.far;
     this.forest.setGrassCount(q.grass);

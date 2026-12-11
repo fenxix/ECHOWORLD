@@ -61,6 +61,13 @@ export class Input {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
+  /** Сбрасывает зажатые клавиши, джойстик и поворот камеры (пауза). */
+  reset(): void {
+    this.keys.clear();
+    this.hud.joy.x = this.hud.joy.y = 0;
+    this.lookDX = this.lookDY = this.zoom = 0;
+  }
+
   /** Направление движения: x вправо, y вперёд, длина не больше 1. */
   getMove(): { x: number; y: number } {
     const k = this.keys;
