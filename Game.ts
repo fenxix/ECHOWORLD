@@ -60,11 +60,11 @@ export class Game {
   private readonly resources = new Resources(this.forest, [{ x: 8, z: -6, r: 4 }]); // 8, -6 — большой эхо-кристалл
   private readonly saves = new SaveManager(createDefaultBackend());
   private readonly gear = new Gear();
-  // Лаборатория стоит рядом со стартом, подальше от большого кристалла и от дома существа.
+  // Лаборатория стоит неподалёку от старта, подальше от большого кристалла, дома существа, деревьев и ресурсов.
   private readonly lab = new Lab(this.forest.colliders, [
     { x: 8, z: -6, r: 5 },
     { x: this.creature.homeX, z: this.creature.homeZ, r: 9 },
-  ]);
+  ], { trees: this.forest.trees, rocks: this.forest.rocks, spots: this.resources.spots });
   private readonly scanner = new EchoScanner(this.resources, this.creature);
   private readonly lantern = new Lantern();
   private readonly labPanel: LabPanel;
@@ -141,6 +141,8 @@ export class Game {
     ];
 
     this.rig = new CameraRig(this.camera);
+    this.player.setWalls(this.lab.walls); // стены здания лаборатории: игрок и камера не проходят сквозь них
+    this.rig.setWalls(this.lab.walls);
     this.input = new Input(this.renderer.domElement, this.hud);
     this.perception = new Perception(this.scene, fog, this.camera, hemi, sun);
     // Бета: кнопка и клавиша переключения восприятия работают. В финале Perception.policy = 'bound' скроет кнопку сам.

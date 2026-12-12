@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { heightAt } from './terrain';
 import { settings } from './settings';
 import type { Input } from './Input';
+import type { WallBox } from './Lab';
 
 const { clamp } = THREE.MathUtils;
 
@@ -26,12 +27,18 @@ export class CameraRig {
   private readonly target = new THREE.Vector3();
   private readonly desired = new THREE.Vector3();
   private bounds: CameraBounds | null = null;
+  private walls: readonly WallBox[] = [];
 
   constructor(private readonly camera: THREE.PerspectiveCamera) {}
 
   /** Внутри помещения — его границы; снаружи — null (камера свободна, как раньше). */
   setBounds(bounds: CameraBounds | null): void {
     this.bounds = bounds;
+  }
+
+  /** Стены здания снаружи: камера не заезжает внутрь каменных стен и крыши. */
+  setWalls(walls: readonly WallBox[]): void {
+    this.walls = walls;
   }
 
   update(dt: number, focus: THREE.Vector3, input: Input): void {
@@ -59,9 +66,31 @@ export class CameraRig {
     } else {
       const minY = heightAt(this.desired.x, this.desired.z) + 0.6;
       if (this.desired.y < minY) this.desired.y = minY;
+      this.pushOutOfWalls();
     }
 
     this.camera.position.lerp(this.desired, 1 - Math.exp(-18 * dt));
     this.camera.lookAt(this.target);
+  }
+
+  /** Если желаемая точка камеры оказалась внутри здания, выносит её наружу по кратчайшему пути. */
+  private pushOutOfWalls(): void {
+    const d = this.desired;
+    for (const w of this.walls) {
+      if (d.y > w.top) continue; // выше крыши — можно
+      const dx = d.x - w.x;
+      const dz = d.z - w.z;
+      const lx = dx * w.cos - dz * w.sin;
+      const lz = dx * w.sin + dz * w.cos;
+      const ax = w.hw + BOUNDS_MARGIN - Math.abs(lx);
+      const az = w.hd + BOUNDS_MARGIN - Math.abs(lz);
+      if (ax <= 0 || az <= 0) continue; // снаружи
+      let px = 0;
+      let pz = 0;
+      if (ax < az) px = (lx >= 0 ? 1 : -1) * ax;
+      else pz = (lz >= 0 ? 1 : -1) * az;
+      d.x += px * w.cos + pz * w.sin;
+      d.z += -px * w.sin + pz * w.cos;
+    }
   }
 }

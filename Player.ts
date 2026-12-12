@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { heightAt } from './terrain';
 import type { Collider } from './Forest';
 import type { InteriorArea } from './LabInterior';
+import type { WallBox } from './Lab';
 
 const WALK_SPEED = 3.6; // м/с (раньше было 5 — стало медленнее на 28%)
 const RUN_SPEED = 6; // зарезервировано под будущий режим бега, пока не используется
@@ -76,6 +77,8 @@ export class Player {
   private curSpeed = 0;
   /** Пока игрок в лаборатории — её границы и мебель; снаружи null (работает рельеф и лес). */
   private interior: InteriorArea | null = null;
+  /** Стены здания лаборатории снаружи (повёрнутые прямоугольники). Пусто, пока здание не задано. */
+  private walls: readonly WallBox[] = [];
 
   // анимация (появляется после загрузки модели)
   private mixer: THREE.AnimationMixer | null = null;
@@ -128,6 +131,11 @@ export class Player {
   /** Переключает «где мы»: интерьер лаборатории (плоский пол, стены, мебель) или null — внешний мир. */
   setInterior(area: InteriorArea | null): void {
     this.interior = area;
+  }
+
+  /** Задаёт стены внешнего здания: через них игрок не проходит. */
+  setWalls(walls: readonly WallBox[]): void {
+    this.walls = walls;
   }
 
   /** Поворачивает персонажа лицом в сторону angle (тот же угол, что и у движения: atan2(dx, dz)). */
@@ -412,11 +420,50 @@ export class Player {
     }
   }
 
+  /** Столкновения со стенами здания снаружи: работаем в осях здания, выталкиваем по кратчайшему пути. Без выделений памяти. */
+  private collideWalls(p: THREE.Vector3): void {
+    for (let pass = 0; pass < 2; pass++) {
+      for (const w of this.walls) {
+        const dx = p.x - w.x;
+        const dz = p.z - w.z;
+        const lx = dx * w.cos - dz * w.sin; // мир → оси здания
+        const lz = dx * w.sin + dz * w.cos;
+        const nx = Math.max(-w.hw, Math.min(w.hw, lx)); // ближайшая к игроку точка прямоугольника
+        const nz = Math.max(-w.hd, Math.min(w.hd, lz));
+        const ex = lx - nx;
+        const ez = lz - nz;
+        const d2 = ex * ex + ez * ez;
+        if (d2 >= RADIUS * RADIUS) continue;
+        let px: number;
+        let pz: number;
+        if (d2 > 1e-8) {
+          const k = (RADIUS - Math.sqrt(d2)) / Math.sqrt(d2);
+          px = ex * k;
+          pz = ez * k;
+        } else {
+          // центр внутри прямоугольника (например, после загрузки сохранения): выталкиваем по короткой оси
+          const ax = w.hw - Math.abs(lx);
+          const az = w.hd - Math.abs(lz);
+          if (ax < az) {
+            px = (lx >= 0 ? 1 : -1) * (ax + RADIUS);
+            pz = 0;
+          } else {
+            px = 0;
+            pz = (lz >= 0 ? 1 : -1) * (az + RADIUS);
+          }
+        }
+        p.x += px * w.cos + pz * w.sin; // оси здания → мир
+        p.z += -px * w.sin + pz * w.cos;
+      }
+    }
+  }
+
   private collide(p: THREE.Vector3): void {
     if (this.interior) {
       this.collideInterior(p, this.interior);
       return;
     }
+    this.collideWalls(p);
     for (const c of this.colliders) {
       const dx = p.x - c.x;
       const dz = p.z - c.z;
