@@ -331,8 +331,16 @@ html, body {
 #pwa-update .btn { padding: 6px 12px; min-height: 36px; }
 
 /* --- Этап 6: камера --- */
-.btn.small.camera-btn { top: calc(58px + env(safe-area-inset-top, 0px)); }
+/* Кнопка камеры — круглая, в одном ряду с «Действие» и «Восприятие» (левее «Действия»). */
+.btn.small.camera-btn {
+  top: auto; right: calc(var(--edge) + var(--b2) + var(--gap) + var(--b1) + var(--gap) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--edge) + env(safe-area-inset-bottom, 0px));
+  width: var(--b1); height: var(--b1); min-width: 0; min-height: 0; padding: 0; border-radius: 50%; font-size: 12px;
+}
 .btn.small.camera-btn.on { border-color: var(--accent); background: rgba(127, 227, 196, 0.22); }
+/* Быстрый инвентарь по центру учитывает третью кнопку, поэтому не заходит на неё. */
+#hud { --side: calc(var(--edge) + var(--b1) + var(--gap) + var(--b2) + var(--gap) + var(--b1) + max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px))); }
+@media (max-width: 759px) { .btn.small.camera-btn { font-size: 11px; } }
 
 .camroot { inset: 0; display: none; pointer-events: none; --camh: min(56vh, 380px); }
 #hud.cam-on .camroot { display: block; }
@@ -342,21 +350,22 @@ html, body {
 @keyframes camflash { from { opacity: 0.85; } to { opacity: 0; } }
 
 .camframe {
+  /* Рамка на весь экран: углы видоискателя стоят по углам экрана. */
   --cam: rgba(255, 255, 255, 0.88);
-  left: 50%; top: 50%; transform: translate(-50%, -50%);
-  height: var(--camh); aspect-ratio: 4 / 3; max-width: 76vw;
+  left: calc(10px + env(safe-area-inset-left, 0px)); right: calc(10px + env(safe-area-inset-right, 0px));
+  top: calc(10px + env(safe-area-inset-top, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px));
 }
 .camframe[data-q='good'] { --cam: #7fe3c4; }
 .camframe[data-q='medium'] { --cam: #e8c76a; }
 .camframe[data-q='poor'] { --cam: #e0928a; }
-.camframe .cc { position: absolute; width: 26px; height: 26px; border: 0 solid var(--cam); transition: border-color 0.2s; }
+.camframe .cc { position: absolute; width: 36px; height: 36px; border: 0 solid var(--cam); transition: border-color 0.2s; }
 .camframe .tl { left: 0; top: 0; border-width: 3px 0 0 3px; border-top-left-radius: 6px; }
 .camframe .tr { right: 0; top: 0; border-width: 3px 3px 0 0; border-top-right-radius: 6px; }
 .camframe .bl { left: 0; bottom: 0; border-width: 0 0 3px 3px; border-bottom-left-radius: 6px; }
 .camframe .br { right: 0; bottom: 0; border-width: 0 3px 3px 0; border-bottom-right-radius: 6px; }
 .camframe::after { content: ''; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--cam); opacity: 0.55; }
 .camstatus {
-  left: 50%; bottom: 6px; transform: translateX(-50%); max-width: 94%;
+  left: 50%; top: 40px; transform: translateX(-50%); max-width: 70%;
   padding: 5px 11px; border-radius: 999px; background: rgba(12, 16, 17, 0.72); border: 1px solid var(--cam);
   font-size: 12px; font-weight: 600; text-align: center; line-height: 1.25;
 }
