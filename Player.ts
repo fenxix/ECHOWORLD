@@ -70,6 +70,9 @@ export class Player {
   private readonly fallback = new THREE.Group();
   private readonly legL = new THREE.Group();
   private readonly legR = new THREE.Group();
+  /** Модель персонажа после загрузки (до этого вместо неё показывается fallback). */
+  private modelRoot: THREE.Object3D | null = null;
+  private bodyVisible = true;
   private heading = Math.PI;
   private walk = 0;
   private vx = 0;
@@ -136,6 +139,13 @@ export class Player {
   /** Задаёт стены внешнего здания: через них игрок не проходит. */
   setWalls(walls: readonly WallBox[]): void {
     this.walls = walls;
+  }
+
+  /** Прячет или показывает тело персонажа (в режиме камеры вид от первого лица). Свет фонаря при этом остаётся. */
+  setBodyVisible(on: boolean): void {
+    this.bodyVisible = on;
+    this.fallback.visible = on;
+    if (this.modelRoot) this.modelRoot.visible = on;
   }
 
   /** Поворачивает персонажа лицом в сторону angle (тот же угол, что и у движения: atan2(dx, dz)). */
@@ -301,6 +311,8 @@ export class Player {
     }
 
     this.mixer = mixer;
+    this.modelRoot = root;
+    root.visible = this.bodyVisible;
     this.group.add(root);
     this.group.remove(this.fallback);
     this.fallback.traverse((o) => {

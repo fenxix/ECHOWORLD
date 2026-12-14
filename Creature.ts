@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { heightAt } from './terrain';
 import { OTHER_LAYER } from './Perception';
 import type { Collider } from './Forest';
+import { ECHOLIS } from './Journal';
 
 type State = 'idle' | 'wander' | 'inspect';
 
@@ -22,6 +23,16 @@ const clamp = THREE.MathUtils.clamp;
  */
 export class Creature {
   readonly group = new THREE.Group();
+  /** Описание для журнала и камеры (id, восприятие). */
+  readonly info = ECHOLIS;
+  /** Контрольные точки для камеры, в локальных координатах: центр тела, голова, кончик хвоста, бока. */
+  readonly sightPoints: readonly THREE.Vector3[] = [
+    new THREE.Vector3(0, 0.66, 0),
+    new THREE.Vector3(0, 0.98, 0.52),
+    new THREE.Vector3(0, 1.0, -0.85),
+    new THREE.Vector3(-0.3, 0.55, 0.05),
+    new THREE.Vector3(0.3, 0.55, 0.05),
+  ];
   readonly homeX: number;
   readonly homeZ: number;
   /** Куда повёрнуто тело (рад), перед — локальная ось +Z. */
@@ -100,6 +111,11 @@ export class Creature {
     this.group.rotation.y = this.heading;
     // Всё существо живёт только в слое Иного восприятия.
     this.group.traverse((o) => o.layers.set(OTHER_LAYER));
+  }
+
+  /** Что существо делает сейчас (для наблюдений). */
+  get behavior(): State {
+    return this.state;
   }
 
   /**

@@ -18,6 +18,10 @@ export interface CameraBounds {
 
 const BOUNDS_MARGIN = 0.3; // отступ камеры от стен, м
 const INDOOR_MAX_DISTANCE = 7; // в комнате камера не отъезжает дальше
+const EYE_HEIGHT = 1.62; // м: высота глаз в режиме камеры (вид от первого лица)
+const FP_FOV = 50; // поле зрения в режиме камеры: чуть ближе, как у видоискателя
+const FP_PITCH_MIN = -0.9; // можно смотреть вверх
+const FP_PITCH_MAX = 1.0;
 
 /** Камера от третьего лица: вращение перетаскиванием, мягкое следование, не уходит под землю. */
 export class CameraRig {
@@ -28,8 +32,29 @@ export class CameraRig {
   private readonly desired = new THREE.Vector3();
   private bounds: CameraBounds | null = null;
   private walls: readonly WallBox[] = [];
+  private firstPerson = false;
+  private savedPitch = 0.45;
+  private readonly baseFov: number;
+  private readonly look = new THREE.Vector3();
 
-  constructor(private readonly camera: THREE.PerspectiveCamera) {}
+  constructor(private readonly camera: THREE.PerspectiveCamera) {
+    this.baseFov = camera.fov;
+  }
+
+  /**
+   * Вид от первого лица для режима камеры: камера в точке глаз, смотрит туда, куда повёрнута (yaw/pitch те же, что у
+   * обычной камеры, поэтому управление не меняется). При выходе возвращается прежний наклон и поле зрения.
+   */
+  setFirstPerson(on: boolean): void {
+    if (this.firstPerson === on) return;
+    this.firstPerson = on;
+    if (on) {
+      this.savedPitch = this.pitch;
+      this.pitch = 0.05; // взгляд почти по горизонту
+    } else {
+      this.pitch = this.savedPitch;
+    }
+  }
 
   /** Внутри помещения — его границы; снаружи — null (камера свободна, как раньше). */
   setBounds(bounds: CameraBounds | null): void {
@@ -43,11 +68,34 @@ export class CameraRig {
 
   update(dt: number, focus: THREE.Vector3, input: Input): void {
     this.yaw -= input.lookDX * 0.00005 * settings.sensitivity;
-    this.pitch = clamp(this.pitch + input.lookDY * 0.00005 * settings.sensitivity, 0.08, 1.35);
-    this.distance = clamp(this.distance + input.zoom * 0.005, 3.5, 11);
+    this.pitch = this.firstPerson
+      ? clamp(this.pitch + input.lookDY * 0.00005 * settings.sensitivity, FP_PITCH_MIN, FP_PITCH_MAX)
+      : clamp(this.pitch + input.lookDY * 0.00005 * settings.sensitivity, 0.08, 1.35);
+    if (!this.firstPerson) this.distance = clamp(this.distance + input.zoom * 0.005, 3.5, 11);
     input.lookDX = 0;
     input.lookDY = 0;
     input.zoom = 0;
+
+    // Поле зрения плавно меняется только пока не дошло до нужного значения.
+    const fovGoal = this.firstPerson ? FP_FOV : this.baseFov;
+    if (Math.abs(this.camera.fov - fovGoal) > 0.01) {
+      this.camera.fov += (fovGoal - this.camera.fov) * (1 - Math.exp(-12 * dt));
+      this.camera.updateProjectionMatrix();
+    }
+
+    if (this.firstPerson) {
+      const cp = Math.cos(this.pitch);
+      this.desired.set(focus.x, focus.y + EYE_HEIGHT, focus.z);
+      // Направление взгляда: противоположно смещению камеры в обычном виде, значит управление то же.
+      this.look.set(
+        this.desired.x - Math.sin(this.yaw) * cp * 10,
+        this.desired.y - Math.sin(this.pitch) * 10,
+        this.desired.z - Math.cos(this.yaw) * cp * 10,
+      );
+      this.camera.position.lerp(this.desired, 1 - Math.exp(-24 * dt));
+      this.camera.lookAt(this.look);
+      return;
+    }
 
     this.target.set(focus.x, focus.y + 1.5, focus.z);
     const cp = Math.cos(this.pitch);

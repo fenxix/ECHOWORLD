@@ -38,6 +38,7 @@ export class Lantern {
   private readonly halo: THREE.Sprite;
   private level = 0; // 0..1, текущая яркость
   private goal = 0;
+  private firstPerson = false;
 
   constructor() {
     this.light.position.set(0, 1.9, 0.2);
@@ -73,6 +74,12 @@ export class Lantern {
     }
   }
 
+  /** Вид от первого лица (камера): ореол вокруг головы скрывается, чтобы не застилать кадр. Свет остаётся. */
+  setFirstPerson(on: boolean): void {
+    this.firstPerson = on;
+    this.apply();
+  }
+
   /** Вызывать каждый кадр: пока яркость не достигла цели, меняет её, потом ничего не делает. */
   update(dt: number): void {
     if (this.level === this.goal) return;
@@ -85,6 +92,6 @@ export class Lantern {
     this.light.intensity = this.level * LIGHT_INTENSITY;
     const mat = this.halo.material as THREE.SpriteMaterial;
     mat.opacity = this.level * HALO_OPACITY;
-    this.halo.visible = this.level > 0.01;
+    this.halo.visible = this.level > 0.01 && !this.firstPerson;
   }
 }

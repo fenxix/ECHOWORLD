@@ -14,6 +14,13 @@ import { Resources } from './Resources';
 import { resourceDef, RESOURCE_DEFS, type ResourceType } from './ResourceTypes';
 import { SaveManager, SAVE_VERSION, type SaveData } from './SaveSystem';
 import { createDefaultBackend } from './SaveStorage';
+import { PhotoStore } from './PhotoStore';
+import { newPhotoId, QUALITY_LABEL, type PhotoMeta, type PhotoQuality } from './PhotoTypes';
+import { CreatureSight } from './CreatureSight';
+import { CameraTool } from './CameraTool';
+import { CameraOverlay } from './CameraOverlay';
+import { Observer } from './Observer';
+import type { ObservationKind } from './Journal';
 import { Gear } from './Gear';
 import { Lab } from './Lab';
 import { LabPanel, type Tab } from './LabPanel';
@@ -37,7 +44,10 @@ const QUALITY: Record<Quality, { label: string; pixelRatio: number; far: number;
 
 const INTERACT_RANGE = 3.8; // с какого расстояния можно начать изучение, м
 const STUDY_BREAK = 6; // дальше этого изучение прерывается, м
-const STUDY_TIME = 3; // длительность изучения, с
+const STUDY_TIME = 3; // длительность наблюдения вблизи, с
+const WATCH_COOLDOWN = 20; // пауза до следующего наблюдения вблизи, с
+const TREE_SIGHT_H = 3; // м: ствол дерева заслоняет существо (крона начинается выше глаз)
+const ROCK_SIGHT_H = 1; // м: средняя высота камня
 const SAVE_INTERVAL = 10; // как часто сохранять позицию, с
 const SAVE_MIN_MOVE = 0.25; // сдвиг, меньше которого позицию не пересохраняем, м
 // Переход в лабораторию и обратно: дверь открывается, экран темнеет, игрока переставляют, экран светлеет (≈1,05 с).
@@ -58,7 +68,9 @@ export class Game {
   private readonly journal = new Journal();
   private readonly inventory = new Inventory();
   private readonly resources = new Resources(this.forest, [{ x: 8, z: -6, r: 4 }]); // 8, -6 — большой эхо-кристалл
-  private readonly saves = new SaveManager(createDefaultBackend());
+  private readonly backend = createDefaultBackend();
+  private readonly saves = new SaveManager(this.backend);
+  private readonly photos = new PhotoStore(this.backend);
   private readonly gear = new Gear();
   // Лаборатория стоит неподалёку от старта, подальше от большого кристалла, дома существа, деревьев и ресурсов.
   private readonly lab = new Lab(this.forest.colliders, [
@@ -67,6 +79,18 @@ export class Game {
   ], { trees: this.forest.trees, rocks: this.forest.rocks, spots: this.resources.spots });
   private readonly scanner = new EchoScanner(this.resources, this.creature);
   private readonly lantern = new Lantern();
+  // Камера: деревья, камни и стены здания заслоняют существо — те же круги и прямоугольники, что у столкновений.
+  private readonly sight = new CreatureSight(
+    this.camera,
+    [
+      ...this.forest.trees.map((t) => ({ x: t.x, z: t.z, r: t.r, h: TREE_SIGHT_H })),
+      ...this.forest.rocks.map((r) => ({ x: r.x, z: r.z, r: r.r, h: ROCK_SIGHT_H })),
+    ],
+    this.lab.walls,
+  );
+  private readonly camTool = new CameraTool(this.sight);
+  private readonly observer = new Observer(this.sight, (id, kind) => this.onObservation(id, kind));
+  private readonly camOverlay: CameraOverlay;
   private readonly labPanel: LabPanel;
   private readonly player: Player;
   private readonly rig: CameraRig;
@@ -91,7 +115,7 @@ export class Game {
   };
 
   private readonly promptText =
-    'Изучить существо: ' + (window.matchMedia('(pointer: coarse)').matches ? 'кнопка «Действие»' : 'клавиша E');
+    'Понаблюдать за существом: ' + (window.matchMedia('(pointer: coarse)').matches ? 'кнопка «Действие»' : 'клавиша E');
 
   private paused = false;
   private last = 0;
@@ -99,6 +123,9 @@ export class Game {
   private fpsTime = 0;
   private studying = false;
   private studyProgress = 0;
+  private watchCooldown = 0; // с до следующего наблюдения вблизи
+  private shotRequested = false; // затвор нажат: снимок сделается в этом или следующем кадре
+  private pendingShot: { quality: PhotoQuality; creatureId: string } | null = null;
   private saveTimer = 0;
   private savedX = 0;
   private savedZ = 0;
@@ -144,6 +171,7 @@ export class Game {
     this.player.setWalls(this.lab.walls); // стены здания лаборатории: игрок и камера не проходят сквозь них
     this.rig.setWalls(this.lab.walls);
     this.input = new Input(this.renderer.domElement, this.hud);
+    this.camOverlay = new CameraOverlay(this.hud.cameraRoot, () => this.takePhoto());
     this.perception = new Perception(this.scene, fog, this.camera, hemi, sun);
     // Бета: кнопка и клавиша переключения восприятия работают. В финале Perception.policy = 'bound' скроет кнопку сам.
     this.hud.setPerceptionSwitch(this.perception.canSwitch);
@@ -167,6 +195,12 @@ export class Game {
     this.labPanel.onBuy = (id) => this.buyIngredient(id);
     this.labPanel.onCraft = (id) => this.craftDevice(id);
     this.labPanel.onClose = () => this.hud.toggleLab(false);
+    this.input.onCamera = () => this.toggleCamera();
+    this.input.onShutter = () => this.takePhoto();
+    this.input.onEscape = () => {
+      if (this.camTool.active) this.exitCamera();
+    };
+    this.hud.onCamera = () => this.toggleCamera();
     this.hud.onPerception = () => this.togglePerception();
     this.hud.onInteract = () => this.interact();
     this.hud.onJournal = () => { if (!this.trans) this.hud.toggleJournal(); };
@@ -180,7 +214,7 @@ export class Game {
       this.resources.setMode(mode);
       this.scanner.setMode(mode);
     };
-    this.hud.setJournal(this.journal.rows());
+    this.refreshJournal();
     this.hud.onNewGame = () => this.startNewGame();
     this.hud.setSaveStatus(this.saves.persistent);
 
@@ -210,6 +244,9 @@ export class Game {
   }
 
   pause(): void {
+    this.shotRequested = false;
+    this.pendingShot = null;
+    if (this.camTool.active) this.exitCamera();
     this.paused = true;
     this.renderer.setAnimationLoop(null);
     this.input.reset();
@@ -266,6 +303,7 @@ export class Game {
       else this.updateStudy(dt, other);
       if (other) this.crystal.update(time);
     }
+    this.updateCamera(dt);
 
     // Автосохранение позиции: раз в SAVE_INTERVAL секунд и только если игрок сдвинулся.
     this.saveTimer += Math.min(raw, 1);
@@ -275,6 +313,12 @@ export class Game {
     }
 
     this.renderer.render(this.scene, this.camera);
+    // Снимок берётся сразу после рендера, пока кадр ещё не ушёл на экран.
+    if (this.pendingShot) {
+      const shot = this.pendingShot;
+      this.pendingShot = null;
+      this.finishShot(shot);
+    }
   };
 
   /** Расстояние от игрока до существа по земле, м. */
@@ -287,10 +331,11 @@ export class Game {
   /** Подсказка рядом с существом и ход изучения. Вызывается каждый кадр, DOM трогает только при смене. */
   private updateStudy(dt: number, other: boolean): void {
     const dist = this.creatureDistance();
+    if (this.watchCooldown > 0) this.watchCooldown -= dt;
 
     if (this.studying) {
       if (!other || dist > STUDY_BREAK) {
-        this.stopStudy('Изучение прервано');
+        this.stopStudy('Наблюдение прервано');
         return;
       }
       this.studyProgress = Math.min(1, this.studyProgress + dt / STUDY_TIME);
@@ -303,7 +348,7 @@ export class Game {
       this.hud.setPrompt(null);
       return;
     }
-    const canStudy = other && dist < INTERACT_RANGE && !this.journal.has(ECHOLIS.id);
+    const canStudy = other && dist < INTERACT_RANGE && this.watchCooldown <= 0;
     this.hud.setPrompt(canStudy ? this.promptText : this.resourcePrompt() ?? this.labPrompt());
   }
 
@@ -329,11 +374,13 @@ export class Game {
     this.creature.frozen = false;
     this.player.setStudy(false);
     this.hud.setStudy(null);
-    if (this.journal.add(ECHOLIS.id)) {
-      this.hud.setJournal(this.journal.rows());
-      this.hud.notify('Открыто новое существо', ECHOLIS.name);
-      this.saveNow();
-    }
+    // Раньше здесь существо открывалось и получало имя. Теперь имя остаётся «????», пока существо не изучено
+    // (изучение — следующий этап), а вблизи фиксируется только то, что игрок действительно понаблюдал за существом.
+    this.watchCooldown = WATCH_COOLDOWN;
+    this.journal.addObservation(ECHOLIS.id, 'watched_close');
+    this.refreshJournal();
+    this.hud.toast(this.journal.isUnlocked(ECHOLIS.id) ? 'Наблюдение записано в журнал' : 'Вы внимательно понаблюдали за существом');
+    this.saveNow();
   }
 
   private togglePerception(): void {
@@ -360,7 +407,8 @@ export class Game {
       savedAt: Date.now(),
       player: { x: p.x, z: p.z },
       perception: this.perception.mode,
-      creatures: this.journal.ids(),
+      creatures: this.journal.studiedIds(),
+      codex: this.journal.exportData(),
       inventory: { ...this.inventory.exportData(), collected: this.resources.collectedIds() },
       gear: this.gear.exportData(),
     };
@@ -393,15 +441,18 @@ export class Game {
     const res = this.saves.load();
     if (res.status === 'loaded') {
       const d = res.data;
-      this.journal.restore(d.creatures);
+      this.journal.restore(d.codex, d.creatures);
+      this.photos.prune(new Set(this.journal.photoIds())); // картинки, которых нет в журнале, не нужны
       this.inventory.restore(d.inventory);
       this.resources.restore(d.inventory.collected);
       this.gear.restore(d.gear);
       this.applyLantern(true);
       this.player.teleport(d.player.x, d.player.z);
       if (d.perception !== this.perception.mode) this.perception.restore(d.perception);
-      this.hud.setJournal(this.journal.rows());
+      this.refreshJournal();
       this.hud.toast('Прогресс загружен');
+    } else if (res.status === 'none') {
+      this.photos.prune(new Set()); // сохранения нет — оставшиеся картинки снимков ничьи
     } else if (res.status === 'invalid') {
       console.warn('ECHO WORLDS: сохранение отклонено —', res.reason);
       this.hud.toast('Сохранение повреждено или устарело. Начата новая игра');
@@ -457,7 +508,7 @@ export class Game {
     }
     // Существо, которое можно изучить, важнее ресурса; во всех остальных случаях сначала пробуем собрать.
     const studyable =
-      this.perception.mode === 'other' && this.creatureDistance() < INTERACT_RANGE && !this.journal.has(ECHOLIS.id);
+      this.perception.mode === 'other' && this.creatureDistance() < INTERACT_RANGE && this.watchCooldown <= 0;
     if (!studyable && this.tryCollect()) return;
 
     // Дверь лаборатории: у двери, если рядом нет существа, которое можно изучить, и нечего подбирать.
@@ -471,8 +522,8 @@ export class Game {
     if (this.creatureDistance() < INTERACT_RANGE) {
       if (this.perception.mode !== 'other') {
         this.hud.toast('Здесь кто-то есть, но обычным взглядом его не увидеть…');
-      } else if (this.journal.has(ECHOLIS.id)) {
-        this.hud.toast(ECHOLIS.name + ' уже изучен');
+      } else if (this.watchCooldown > 0) {
+        this.hud.toast('Вы только что наблюдали за существом');
       } else if (!this.studying) {
         this.startStudy();
       }
@@ -731,5 +782,119 @@ export class Game {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    if (this.camTool.active) this.syncCameraFrame();
+  }
+
+  // ---- камера и журнал ------------------------------------------------------------------------------------------
+
+  private refreshJournal(): void {
+    this.hud.setJournal(this.journal.cards(), (id) => this.photos.get(id));
+  }
+
+  private toggleCamera(): void {
+    if (this.camTool.active) {
+      this.exitCamera();
+      return;
+    }
+    if (this.trans || this.hud.panelOpen) return;
+    if (this.inside) {
+      this.hud.toast('Камера работает только снаружи');
+      return;
+    }
+    this.enterCamera();
+  }
+
+  private enterCamera(): void {
+    this.camTool.enter();
+    this.rig.setFirstPerson(true);
+    this.player.setBodyVisible(false);
+    this.lantern.setFirstPerson(true);
+    this.hud.setCameraMode(true);
+    this.camOverlay.reset();
+    this.syncCameraFrame();
+    this.hud.toast('Камера включена');
+  }
+
+  private exitCamera(): void {
+    this.camTool.exit();
+    this.shotRequested = false;
+    this.pendingShot = null;
+    this.rig.setFirstPerson(false);
+    this.player.face(this.rig.yaw + Math.PI); // персонаж смотрит туда же, куда смотрела камера
+    this.player.setBodyVisible(true);
+    this.lantern.setFirstPerson(false);
+    this.hud.setCameraMode(false);
+    this.camOverlay.reset();
+  }
+
+  /** Рамка видоискателя берётся из разметки: что видит игрок в рамке, то и проверяется и попадает на снимок. */
+  private syncCameraFrame(): void {
+    this.camTool.setFrame(this.camOverlay.frameRect(), window.innerWidth, window.innerHeight);
+  }
+
+  /** Раз в кадр: режим камеры (проверка рамки) и наблюдения. Все проверки внутри сами редкие (4–8 раз в секунду). */
+  private updateCamera(dt: number): void {
+    const busy = this.inside || this.trans !== null || this.hud.panelOpen;
+    if (this.camTool.active && busy) this.exitCamera(); // панель, лаборатория или переход закрывают камеру
+
+    if (this.camTool.active) {
+      this.camOverlay.setState(this.camTool.update(dt, this.creature, this.perception.mode));
+      if (this.shotRequested) {
+        // Окончательная оценка делается на момент затвора, по тому же положению камеры, что будет отрисовано.
+        this.shotRequested = false;
+        this.camTool.startCooldown();
+        const st = this.camTool.evaluate(this.creature, this.perception.mode);
+        if (st.kind === 'ready' && st.quality && st.creatureId) {
+          this.pendingShot = { quality: st.quality, creatureId: st.creatureId };
+        } else {
+          this.hud.toast(st.kind === 'off' ? 'Существо не в рамке: снимок не засчитан' : 'В кадре нет существ: снимок не засчитан');
+        }
+      }
+    }
+    this.observer.update(dt, this.creature, this.perception.mode, this.player.position, !busy);
+  }
+
+  /** Нажатие затвора (кнопка или клавиша). Сам снимок делается в tick, после рендера. */
+  private takePhoto(): void {
+    if (!this.camTool.active || this.shotRequested || this.pendingShot || !this.camTool.cooledDown) return;
+    if (this.inside || this.trans || this.hud.panelOpen) return;
+    if (settings.vibration) navigator.vibrate?.(15);
+    this.shotRequested = true;
+  }
+
+  private finishShot(shot: { quality: PhotoQuality; creatureId: string }): void {
+    const url = this.camTool.capture(this.renderer.domElement);
+    if (!url) {
+      this.hud.toast('Не удалось сделать снимок');
+      return;
+    }
+    this.camOverlay.flash();
+    const meta: PhotoMeta = { id: newPhotoId(), creatureId: shot.creatureId, quality: shot.quality, takenAt: Date.now() };
+    // Картинка пишется в отдельный слот. Если места нет, основное сохранение от этого не страдает, а снимок
+    // остаётся в журнале до закрытия страницы.
+    const stored = this.photos.put(meta.id, url);
+    const res = this.journal.addPhoto(meta);
+    for (const d of res.dropped) this.photos.remove(d.id);
+
+    if (res.dropped.some((d) => d.id === meta.id)) {
+      this.hud.toast('Снимок хуже тех, что уже есть в журнале: не сохранён');
+    } else {
+      this.camOverlay.showThumb(url, meta.quality);
+      if (res.first) this.hud.notify('Новая запись в журнале', 'Неизвестное существо');
+      else this.hud.notify('Фото сделано', 'Качество: ' + QUALITY_LABEL[meta.quality].toLowerCase());
+      if (stored === 'memory' && this.saves.persistent) {
+        window.setTimeout(() => this.hud.toast('Память устройства заполнена: снимок сохранится только до перезапуска'), 1600);
+      }
+    }
+    this.refreshJournal();
+    this.saveNow();
+  }
+
+  /** Observer увидел событие: записываем его в журнал. */
+  private onObservation(creatureId: string, kind: ObservationKind): void {
+    const { firstTime } = this.journal.addObservation(creatureId, kind);
+    if (firstTime && this.journal.isUnlocked(creatureId)) this.hud.toast('В журнале новое наблюдение');
+    this.refreshJournal();
+    this.saveNow();
   }
 }

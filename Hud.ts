@@ -1,5 +1,6 @@
 import type { PerceptionMode } from './Perception';
-import type { JournalRow } from './Journal';
+import type { JournalCard } from './Journal';
+import { JournalPanel } from './JournalPanel';
 import type { InventoryRow } from './Inventory';
 import type { DeviceId, DeviceRow, IngredientRow } from './LabTypes';
 
@@ -18,9 +19,12 @@ export class Hud {
   onJournal: () => void = () => {};
   onNewGame: () => void = () => {};
   onInventory: () => void = () => {};
+  onCamera: () => void = () => {};
   onDeviceAction: (id: DeviceId) => void = () => {};
   /** Сюда LabPanel строит окно лаборатории. */
   readonly labRoot: HTMLElement;
+  /** Сюда CameraOverlay строит рамку и кнопку затвора. */
+  readonly cameraRoot: HTMLElement;
 
   private readonly root = document.createElement('div');
   private readonly fpsEl: HTMLElement;
@@ -36,7 +40,8 @@ export class Hud {
   private readonly bannerTitle: HTMLElement;
   private readonly bannerText: HTMLElement;
   private readonly journalEl: HTMLElement;
-  private readonly journalList: HTMLElement;
+  private readonly journalPanel: JournalPanel;
+  private readonly cameraBtn: HTMLElement;
   private readonly settingsEl: HTMLElement;
   private readonly saveStateEl: HTMLElement;
   private readonly newGameBtn: HTMLElement;
@@ -67,6 +72,7 @@ export class Hud {
       <div class="fps">FPS --</div>
       <div class="mode"></div>
       <button class="btn small journal-btn" type="button" tabindex="-1">Журнал</button>
+      <button class="btn small camera-btn" type="button" tabindex="-1">Камера</button>
       <button class="btn small settings-btn" type="button" tabindex="-1">Настройки</button>
       <div class="joy"><div class="knob"></div></div>
       <div class="actions">
@@ -81,8 +87,9 @@ export class Hud {
       </div>
       <div class="banner"><b></b><span></span></div>
       <div class="prompt"></div>
-      <div class="study"><div class="label">Изучение…</div><div class="bar"><i></i></div></div>
+      <div class="study"><div class="label">Наблюдение…</div><div class="bar"><i></i></div></div>
       <div class="toast"></div>
+      <div class="camroot"></div>
       <div class="journal">
         <div class="panel">
           <div class="head"><span>Журнал существ</span><button class="btn close" type="button" tabindex="-1">✕</button></div>
@@ -132,7 +139,9 @@ export class Hud {
     this.bannerTitle = el(this.root, '.banner b');
     this.bannerText = el(this.root, '.banner span');
     this.journalEl = el(this.root, '.journal');
-    this.journalList = el(this.root, '.journal .list');
+    this.journalPanel = new JournalPanel(el(this.root, '.journal .list'));
+    this.cameraBtn = el(this.root, '.camera-btn');
+    this.cameraRoot = el(this.root, '.camroot');
     this.settingsEl = el(this.root, '.settings');
     this.bagBtn = el(this.root, '.qbag');
     this.bagCount = el(this.root, '.qbag b');
@@ -155,6 +164,7 @@ export class Hud {
     this.bind(el(this.root, '.interact'), () => this.onInteract());
     this.bind(this.perceptionBtn, () => this.onPerception());
     this.bind(el(this.root, '.journal-btn'), () => this.onJournal());
+    this.bind(this.cameraBtn, () => this.onCamera());
     this.bind(el(this.root, '.journal .close'), () => this.toggleJournal(false));
     // Тап по затемнённому фону вокруг панели тоже закрывает журнал.
     this.journalEl.addEventListener('pointerdown', (e) => {
@@ -250,37 +260,28 @@ export class Hud {
     this.bannerTimer = window.setTimeout(() => this.bannerEl.classList.remove('show'), 3800);
   }
 
-  /** Перерисовывает список журнала. Вызывать только при изменении данных. */
-  setJournal(rows: JournalRow[]): void {
-    this.journalList.textContent = '';
-    for (const r of rows) {
-      const item = document.createElement('div');
-      item.className = 'entry' + (r.discovered ? ' found' : '');
+  /**
+   * Передаёт журналу новые данные. Сама перерисовка откладывается до открытия журнала,
+   * поэтому картинки снимков не читаются и не декодируются, пока игрок в них не смотрит.
+   */
+  setJournal(cards: JournalCard[], photoSrc: (id: string) => string | null): void {
+    this.journalPanel.setData(cards, photoSrc);
+    if (this.journalEl.classList.contains('open')) this.journalPanel.render();
+  }
 
-      const name = document.createElement('div');
-      name.className = 'name';
-      name.textContent = r.name;
-
-      const meta = document.createElement('div');
-      meta.className = 'meta';
-      meta.textContent = 'Восприятие: ' + r.perception;
-
-      const chip = document.createElement('span');
-      chip.className = 'chip';
-      chip.textContent = r.discovered ? 'Открыто' : 'Не открыто';
-
-      const note = document.createElement('div');
-      note.className = 'note';
-      note.textContent = r.note;
-
-      item.append(name, meta, chip, note);
-      this.journalList.appendChild(item);
-    }
+  /** Режим камеры: кнопка меняет подпись, интерфейс показывает рамку и затвор. */
+  setCameraMode(on: boolean): void {
+    this.root.classList.toggle('cam-on', on);
+    this.cameraBtn.textContent = on ? 'Выйти' : 'Камера';
+    this.cameraBtn.classList.toggle('on', on);
   }
 
   /** open не указан — переключить. */
   toggleJournal(open?: boolean): void {
-    if (this.journalEl.classList.toggle('open', open)) this.closeExcept(this.journalEl);
+    if (this.journalEl.classList.toggle('open', open)) {
+      this.closeExcept(this.journalEl);
+      this.journalPanel.render();
+    }
     this.syncOpen();
   }
 

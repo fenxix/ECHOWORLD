@@ -16,6 +16,8 @@ export interface SaveBackend {
   write(slot: string, raw: string): boolean;
   /** true — слот удалён (или его и не было). */
   remove(slot: string): boolean;
+  /** Имена всех слотов, начинающихся с prefix (без префикса проекта). Нужны, чтобы убрать фотографии при сбросе прогресса. */
+  list(prefix: string): string[];
 }
 
 /** Все ключи проекта начинаются с этого префикса, чужие данные браузера не затрагиваются. */
@@ -48,6 +50,20 @@ class LocalStorageBackend implements SaveBackend {
       return false;
     }
   }
+
+  list(prefix: string): string[] {
+    const out: string[] = [];
+    try {
+      const full = KEY_PREFIX + prefix;
+      for (let i = 0; i < this.storage.length; i++) {
+        const key = this.storage.key(i);
+        if (key !== null && key.startsWith(full)) out.push(key.slice(KEY_PREFIX.length));
+      }
+    } catch {
+      /* хранилище недоступно: список пуст */
+    }
+    return out;
+  }
 }
 
 /** Запасной вариант, когда localStorage недоступен: игра работает, но без сохранения между запусками. */
@@ -67,6 +83,10 @@ class MemoryBackend implements SaveBackend {
   remove(slot: string): boolean {
     this.data.delete(slot);
     return true;
+  }
+
+  list(prefix: string): string[] {
+    return [...this.data.keys()].filter((k) => k.startsWith(prefix));
   }
 }
 

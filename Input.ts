@@ -12,6 +12,9 @@ export class Input {
   onInventory: () => void = () => {};
   onScanner: () => void = () => {};
   onLantern: () => void = () => {};
+  onCamera: () => void = () => {};
+  onShutter: () => void = () => {};
+  onEscape: () => void = () => {};
 
   private readonly keys = new Set<string>();
   private readonly out = { x: 0, y: 0 };
@@ -29,7 +32,12 @@ export class Input {
       if (e.code === 'KeyI') this.onInventory();
       if (e.code === 'KeyR') this.onScanner();
       if (e.code === 'KeyF') this.onLantern();
-      if (e.code === 'Escape') this.hud.closePanels();
+      if (e.code === 'KeyC') this.onCamera();
+      if (e.code === 'Space' || e.code === 'Enter') this.onShutter();
+      if (e.code === 'Escape') {
+        this.hud.closePanels();
+        this.onEscape();
+      }
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());

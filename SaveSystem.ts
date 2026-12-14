@@ -2,9 +2,11 @@ import type { PerceptionMode } from './Perception';
 import type { SaveBackend } from './SaveStorage';
 import { DEFAULT_INVENTORY_CAPACITY } from './ResourceTypes';
 import { MAX_INGREDIENT } from './LabTypes';
+import { parseCodex, type CodexSave } from './Journal';
+import { PHOTO_SLOT_PREFIX } from './PhotoTypes';
 
 /** Текущая версия формата. Менять при любом несовместимом изменении SaveData и добавлять шаг в migrate(). */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 const SLOT_MAIN = 'save';
 /** Сюда уезжает сохранение, которое не удалось прочитать, чтобы автосохранение его не затёрло молча. */
@@ -36,10 +38,12 @@ export interface SaveData {
   savedAt: number;
   player: { x: number; z: number };
   perception: PerceptionMode;
-  /** id открытых существ. */
+  /** id изученных существ (так хранилось в версиях 1–3; оставлено для совместимости). */
   creatures: string[];
   inventory: InventorySave;
   gear: GearSave;
+  /** Журнал существ: снимки (только описания), наблюдения, состояние изучения. Сами картинки лежат в слотах photo.*. */
+  codex: CodexSave;
 }
 
 export type LoadResult =
@@ -68,7 +72,9 @@ function isCoord(v: unknown): v is number {
  * Приводит сохранение старого формата к текущему, шаг за шагом (v1 → v2 → ...).
  * v1 → v2: добавлен инвентарь. Существа, позиция и восприятие переходят без изменений.
  * v2 → v3: добавлены ингредиенты и устройства лаборатории (у старых сохранений их нет — пустой набор).
- * При появлении v4 добавить сюда ещё один `if (o.version === 3) { ... }`.
+ * v3 → v4: добавлен журнал со снимками и наблюдениями. Каждое существо из старого списка creatures остаётся
+ *          изученным (запись без снимков), всё остальное переходит без изменений.
+ * При появлении v5 добавить сюда ещё один `if (o.version === 4) { ... }`.
  */
 function migrate(obj: Record<string, unknown>): Record<string, unknown> {
   let o = obj;
@@ -77,6 +83,13 @@ function migrate(obj: Record<string, unknown>): Record<string, unknown> {
   }
   if (o.version === 2) {
     o = { ...o, version: 3, gear: emptyGear() };
+  }
+  if (o.version === 3) {
+    const ids = Array.isArray(o.creatures) ? o.creatures.filter((c): c is string => typeof c === 'string') : [];
+    const records = [...new Set(ids)].map((id) => ({
+      id, status: 'studied', firstSeenAt: 0, photos: [], observations: [], revealed: [],
+    }));
+    o = { ...o, version: 4, codex: { records } };
   }
   return o;
 }
@@ -169,6 +182,7 @@ export function parseSave(raw: string): ParseResult {
       creatures: [...new Set(list as string[])],
       inventory,
       gear: parseGear(obj.gear),
+      codex: parseCodex(obj.codex),
     },
   };
 }
@@ -210,10 +224,12 @@ export class SaveManager {
     }
   }
 
-  /** Удаляет только данные ECHO WORLDS. true — всё удалено. */
+  /** Удаляет только данные ECHO WORLDS (вместе с фотографиями). true — всё удалено. */
   clear(): boolean {
     const a = this.backend.remove(SLOT_MAIN);
     const b = this.backend.remove(SLOT_REJECTED);
-    return a && b;
+    let c = true;
+    for (const slot of this.backend.list(PHOTO_SLOT_PREFIX)) c = this.backend.remove(slot) && c;
+    return a && b && c;
   }
 }
