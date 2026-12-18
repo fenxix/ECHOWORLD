@@ -111,10 +111,16 @@ export class Perception {
     this.onChange(mode);
   }
 
-  /** Внутри лаборатории включается собственный свет; при выходе возвращается обычный вид (или Иное восприятие). */
+  /**
+   * Внутри лаборатории включается собственный свет; при выходе возвращается обычный вид (или Иное восприятие).
+   * Пока игрок внутри, камера не видит слой Иного восприятия: так проверка видимости Эхолиса в лаборатории
+   * честная. Режим игрока при этом не меняется и после выхода возвращается как был.
+   */
   setInterior(on: boolean): void {
     if (this.interior === on) return;
     this.interior = on;
+    if (on) this.camera.layers.disable(OTHER_LAYER);
+    else if (this.mode === 'other') this.camera.layers.enable(OTHER_LAYER);
     this.apply();
   }
 

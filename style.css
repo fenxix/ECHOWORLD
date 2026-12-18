@@ -463,3 +463,70 @@ html, body {
   .jmedia { flex: 0 0 42%; min-width: 0; }
   .jbody { flex: 1; min-width: 0; }
 }
+
+/* --- Этап 8: исследовательская лаборатория --- */
+/* Кнопка «Позвать» / «Отменить» над кнопками действий: правее и выше джойстика, не заходит на него. */
+.btn.round.call {
+  right: calc(var(--edge) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--edge) + var(--b2) + var(--gap) + env(safe-area-inset-bottom, 0px));
+  font-size: 12px; line-height: 1.1; border-color: var(--other); background: rgba(90, 60, 150, 0.6);
+}
+#hud.cam-on .btn.round.call { display: none; }
+
+.research {
+  inset: 0; display: none; align-items: center; justify-content: center;
+  background: rgba(5, 10, 8, 0.55); pointer-events: auto; touch-action: none;
+}
+.research.open { display: flex; }
+.panel.rspanel { width: min(560px, 94vw); max-height: 92vh; }
+.rspanel .head span { font-weight: 700; }
+.rspanel .btn { touch-action: pan-y; }
+.rsbody { padding: 10px 12px 14px; }
+.rsblurb { font-size: 13px; line-height: 1.35; opacity: 0.8; }
+.rsstate { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; padding: 7px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.06); font-size: 12px; }
+.rsstate b { font-size: 13px; color: var(--accent); }
+.rsstate span { opacity: 0.8; }
+.rslines { margin: 0 0 6px; padding: 0; list-style: none; font-size: 13px; line-height: 1.35; }
+.rslines li { padding: 5px 9px; margin-bottom: 4px; border-radius: 8px; background: rgba(255, 255, 255, 0.05); opacity: 0.6; }
+.rslines li.known { opacity: 1; color: #c9fff0; background: rgba(127, 227, 196, 0.1); }
+.btn.rsact {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 52px;
+  margin-bottom: 8px; padding: 8px 12px; text-align: left;
+  border-color: var(--accent); background: rgba(127, 227, 196, 0.2);
+}
+.btn.rsact.warn { border-color: #e0b08a; background: rgba(224, 176, 138, 0.14); }
+.btn.rsact.off { opacity: 0.45; border-color: rgba(255, 255, 255, 0.25); background: rgba(255, 255, 255, 0.05); }
+.rsactname { font-size: 14px; font-weight: 700; }
+.rsactsub { font-size: 12px; font-weight: 500; opacity: 0.75; }
+.rsmsg {
+  max-height: 0; margin: 0 10px; padding: 0 12px; overflow: hidden; opacity: 0;
+  border-radius: 10px; border: 1px solid transparent; background: rgba(14, 22, 19, 0.96);
+  font-size: 13px; font-weight: 600; text-align: center; line-height: 1.3;
+  transition: opacity 0.2s, max-height 0.2s, margin 0.2s, padding 0.2s;
+}
+.rsmsg.show { max-height: 70px; margin-top: 8px; padding: 7px 12px; opacity: 1; }
+.rsmsg.ok { border-color: var(--accent); color: #c9fff0; }
+.rsmsg.warn { border-color: #e08a8a; color: #ffd6d6; }
+.rsmsg.info { border-color: rgba(255, 255, 255, 0.3); }
+@media (max-height: 420px) {
+  .panel.rspanel { max-height: 96vh; }
+  .rsbody { padding: 8px 10px 10px; }
+  .btn.rsact { min-height: 48px; margin-bottom: 6px; }
+}
+
+/* Раздел «Исследования» в журнале */
+.jres { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.1); }
+.jresmeta { margin: 2px 0 8px; font-size: 12px; opacity: 0.75; }
+.jdir { margin-bottom: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); border-left: 3px solid rgba(255, 255, 255, 0.2); }
+.jdir.in_progress { border-left-color: #8ac4ff; }
+.jdir.needs_more { border-left-color: #ffd48a; }
+.jdir.complete { border-left-color: var(--accent); }
+.jdirhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.jdirtitle { font-weight: 700; font-size: 14px; }
+.jdirstatus { font-size: 11px; text-align: right; opacity: 0.8; }
+.jbar { height: 5px; margin: 6px 0 3px; border-radius: 3px; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
+.jbarfill { display: block; height: 100%; width: 0; background: var(--accent); }
+.jdirprog { font-size: 11px; opacity: 0.7; }
+.jknown { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 1.35; color: #c9fff0; }
+.junk { margin-top: 5px; font-size: 12px; opacity: 0.65; }
+.jhint { margin-top: 5px; font-size: 12px; color: #ffd48a; }

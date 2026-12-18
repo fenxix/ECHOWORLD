@@ -20,11 +20,15 @@ export class Hud {
   onNewGame: () => void = () => {};
   onInventory: () => void = () => {};
   onCamera: () => void = () => {};
+  /** Кнопка «Позвать» / «Отменить»: привлечь Эхолиса идти за игроком или прекратить сопровождение. */
+  onCall: () => void = () => {};
   onDeviceAction: (id: DeviceId) => void = () => {};
   /** Сюда LabPanel строит окно лаборатории. */
   readonly labRoot: HTMLElement;
   /** Сюда CameraOverlay строит рамку и кнопку затвора. */
   readonly cameraRoot: HTMLElement;
+  /** Сюда ResearchPanel строит окна исследовательских станций. */
+  readonly researchRoot: HTMLElement;
 
   private readonly root = document.createElement('div');
   private readonly fpsEl: HTMLElement;
@@ -50,6 +54,10 @@ export class Hud {
   private readonly bagCount: HTMLElement;
   private readonly quickCounts = new Map<string, HTMLElement>();
   private readonly labEl: HTMLElement;
+  private readonly researchEl: HTMLElement;
+  private readonly callBtn: HTMLElement;
+  private readonly studyLabel: HTMLElement;
+  private callText: string | null = null;
   private readonly ingrBox: HTMLElement;
   private readonly devBox: HTMLElement;
   private readonly devEmpty: HTMLElement;
@@ -79,6 +87,7 @@ export class Hud {
         <button class="btn round interact" type="button" tabindex="-1">Действие</button>
         <button class="btn round main perception" type="button" tabindex="-1">Восприятие</button>
       </div>
+      <button class="btn round call hidden" type="button" tabindex="-1"></button>
       <div class="quick">
         <div class="qslot" data-res="branch" title="Ветви"><span class="ico branch"></span><b>0</b></div>
         <div class="qslot" data-res="echo_crystal" title="Эхо-кристаллы"><span class="ico crystal"></span><b>0</b></div>
@@ -109,6 +118,7 @@ export class Hud {
         </div>
       </div>
       <div class="lab"></div>
+      <div class="research"></div>
       <div class="settings">
         <div class="panel">
           <div class="head"><span>Настройки</span><button class="btn close" type="button" tabindex="-1">✕</button></div>
@@ -150,6 +160,10 @@ export class Hud {
     });
     this.labEl = el(this.root, '.lab');
     this.labRoot = this.labEl;
+    this.researchEl = el(this.root, '.research');
+    this.researchRoot = this.researchEl;
+    this.callBtn = el(this.root, '.call');
+    this.studyLabel = el(this.root, '.study .label');
     this.ingrBox = el(this.root, '.inventory .invingr');
     this.devBox = el(this.root, '.inventory .invdev');
     this.devEmpty = el(this.root, '.inventory .invempty');
@@ -162,6 +176,7 @@ export class Hud {
     this.confirmEl = el(this.root, '.settings .confirm');
 
     this.bind(el(this.root, '.interact'), () => this.onInteract());
+    this.bind(this.callBtn, () => this.onCall());
     this.bind(this.perceptionBtn, () => this.onPerception());
     this.bind(el(this.root, '.journal-btn'), () => this.onJournal());
     this.bind(this.cameraBtn, () => this.onCamera());
@@ -178,6 +193,10 @@ export class Hud {
     // Тап по затемнённому фону закрывает и лабораторию. Крестик и кнопки внутри окна обрабатывает LabPanel.
     this.labEl.addEventListener('pointerdown', (e) => {
       if (e.target === this.labEl) this.toggleLab(false);
+    });
+    // Окна исследовательских станций: тап по фону закрывает, остальное обрабатывает ResearchPanel.
+    this.researchEl.addEventListener('pointerdown', (e) => {
+      if (e.target === this.researchEl) this.toggleResearch(false);
     });
     this.bind(el(this.root, '.settings-btn'), () => this.toggleSettings());
     this.bind(el(this.root, '.settings .close'), () => this.toggleSettings(false));
@@ -297,6 +316,29 @@ export class Hud {
     this.syncOpen();
   }
 
+  /** open не указан — переключить. */
+  toggleResearch(open?: boolean): void {
+    if (this.researchEl.classList.toggle('open', open)) this.closeExcept(this.researchEl);
+    this.syncOpen();
+  }
+
+  get researchOpen(): boolean {
+    return this.researchEl.classList.contains('open');
+  }
+
+  /** Кнопка «Позвать»/«Отменить» над кнопками действий; null — спрятать. DOM трогаем только при смене. */
+  setCall(text: string | null): void {
+    if (text === this.callText) return;
+    this.callText = text;
+    if (text !== null) this.callBtn.textContent = text;
+    this.callBtn.classList.toggle('hidden', text === null);
+  }
+
+  /** Подпись шкалы изучения («Наблюдение…», «Измерение…»). */
+  setStudyLabel(text: string): void {
+    if (this.studyLabel.textContent !== text) this.studyLabel.textContent = text;
+  }
+
   /** Открыта ли хоть одна панель (журнал, рюкзак, лаборатория, настройки): игровые действия при этом не нужны. */
   get panelOpen(): boolean {
     return this.anyOpen;
@@ -308,7 +350,7 @@ export class Hud {
 
   /** Закрывает все панели (клавиша Escape). */
   closePanels(): void {
-    for (const panel of [this.journalEl, this.invEl, this.settingsEl, this.labEl]) panel.classList.remove('open');
+    for (const panel of [this.journalEl, this.invEl, this.settingsEl, this.labEl, this.researchEl]) panel.classList.remove('open');
     this.showConfirm(false);
     this.syncOpen();
   }
@@ -417,7 +459,7 @@ export class Hud {
 
   /** Закрывает остальные панели, чтобы они не наслаивались. */
   private closeExcept(keep: HTMLElement): void {
-    for (const panel of [this.journalEl, this.invEl, this.settingsEl, this.labEl]) {
+    for (const panel of [this.journalEl, this.invEl, this.settingsEl, this.labEl, this.researchEl]) {
       if (panel !== keep) panel.classList.remove('open');
     }
     if (keep !== this.settingsEl) this.showConfirm(false);
@@ -432,7 +474,7 @@ export class Hud {
   }
 
   private syncOpen(): void {
-    this.anyOpen = [this.journalEl, this.invEl, this.settingsEl, this.labEl].some((p) => p.classList.contains('open'));
+    this.anyOpen = [this.journalEl, this.invEl, this.settingsEl, this.labEl, this.researchEl].some((p) => p.classList.contains('open'));
   }
 
   /** Строка о состоянии автосохранения в настройках. */

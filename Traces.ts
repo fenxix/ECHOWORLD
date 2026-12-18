@@ -139,6 +139,14 @@ export class Traces {
     const c = this.creature;
     const p = c.group.position;
 
+    // Существо в лаборатории: в лесу его нет, новых следов и частиц нет (старые следы остаются).
+    if (c.inLab) {
+      this.motes.visible = false;
+      this.lastX = p.x;
+      this.lastZ = p.z;
+      return;
+    }
+
     // Частицы видны только в обычном восприятии (в Ином и так виден сам зверь).
     const showMotes = !other && Math.hypot(p.x - player.x, p.z - player.z) < FX_RANGE;
     this.motes.visible = showMotes;

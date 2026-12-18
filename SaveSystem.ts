@@ -4,9 +4,10 @@ import { DEFAULT_INVENTORY_CAPACITY } from './ResourceTypes';
 import { MAX_INGREDIENT } from './LabTypes';
 import { parseCodex, type CodexSave } from './Journal';
 import { PHOTO_SLOT_PREFIX } from './PhotoTypes';
+import { emptyResearchSave, parseResearch, type ResearchSave } from './LabResearch';
 
 /** Текущая версия формата. Менять при любом несовместимом изменении SaveData и добавлять шаг в migrate(). */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 const SLOT_MAIN = 'save';
 /** Сюда уезжает сохранение, которое не удалось прочитать, чтобы автосохранение его не затёрло молча. */
@@ -44,6 +45,11 @@ export interface SaveData {
   gear: GearSave;
   /** Журнал существ: снимки (только описания), наблюдения, состояние изучения. Сами картинки лежат в слотах photo.*. */
   codex: CodexSave;
+  /**
+   * Исследования в лаборатории: находится ли Эхолис в лаборатории (и где он стоит снаружи), прогресс по четырём
+   * направлениям, результаты кормления, число проведённых действий. Добавлено в версии 5.
+   */
+  research: ResearchSave;
 }
 
 export type LoadResult =
@@ -74,7 +80,9 @@ function isCoord(v: unknown): v is number {
  * v2 → v3: добавлены ингредиенты и устройства лаборатории (у старых сохранений их нет — пустой набор).
  * v3 → v4: добавлен журнал со снимками и наблюдениями. Каждое существо из старого списка creatures остаётся
  *          изученным (запись без снимков), всё остальное переходит без изменений.
- * При появлении v5 добавить сюда ещё один `if (o.version === 4) { ... }`.
+ * v4 → v5: добавлен раздел исследований лаборатории (положение Эхолиса, прогресс, результаты кормления). У старых
+ *          сохранений он пустой: Эхолис в лесу, ничего не исследовано. Остальное переходит без изменений.
+ * При появлении v6 добавить сюда ещё один `if (o.version === 5) { ... }`.
  */
 function migrate(obj: Record<string, unknown>): Record<string, unknown> {
   let o = obj;
@@ -90,6 +98,9 @@ function migrate(obj: Record<string, unknown>): Record<string, unknown> {
       id, status: 'studied', firstSeenAt: 0, photos: [], observations: [], revealed: [],
     }));
     o = { ...o, version: 4, codex: { records } };
+  }
+  if (o.version === 4) {
+    o = { ...o, version: 5, research: emptyResearchSave() };
   }
   return o;
 }
@@ -183,6 +194,8 @@ export function parseSave(raw: string): ParseResult {
       inventory,
       gear: parseGear(obj.gear),
       codex: parseCodex(obj.codex),
+      // Разбирается мягко: повреждённый раздел исследований становится пустым и не уничтожает остальной прогресс.
+      research: parseResearch(obj.research),
     },
   };
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SlidingDoor } from './SlidingDoor';
+import { ANALYZER_POINT, BOWL, PEN, PEN_WALL, REST_SPOT } from './LabResearch';
 
 /** Прямоугольная преграда на полу (стол, стеллаж): центр и половины сторон, м. */
 export interface Box {
@@ -21,7 +22,10 @@ export interface InteriorArea {
   boxes: Box[];
 }
 
-export type StationId = 'shop' | 'craft' | 'exit';
+export type StationId =
+  | 'shop' | 'craft' | 'exit'
+  // исследовательская зона: стол и пульт у вольера, станция питания, анализатор, фотоанализ, микроскоп, образцы
+  | 'table' | 'observe' | 'feeding' | 'analyzer' | 'photo' | 'microscope' | 'samples';
 
 /** Точка взаимодействия: круг радиуса r вокруг (x, z). */
 export interface Station {
@@ -54,8 +58,10 @@ const SLOT_D = 1.8;
 export const INTERIOR_SPAWN = { x: 0, z: 4.4 };
 
 /**
- * Места под будущие механики (этап 6 и дальше). Здесь они свободны: только плоская отметка на полу, без коллизий.
+ * Места под будущие механики (этап 6 и дальше). Свободное место — только плоская отметка на полу, без коллизий.
  * Чтобы занять место, достаточно поставить объект в эту точку и добавить ему Box в `boxes`.
+ * Этап 8 занял: creature_table (исследовательский стол у вольера), nutrition (станция питания), photo_lab,
+ * microscope и samples. Свободным остался creature_cages.
  */
 export const FUTURE_SLOTS: readonly FutureSlot[] = [
   { id: 'creature_table', label: 'Стол исследования существ', x: -7.0, z: -1.6 },
@@ -65,6 +71,9 @@ export const FUTURE_SLOTS: readonly FutureSlot[] = [
   { id: 'nutrition', label: 'Станция изучения питания', x: -3.9, z: -3.5 },
   { id: 'samples', label: 'Хранилище образцов', x: 3.9, z: -3.5 },
 ];
+
+/** Места, которые занял этап 8. Отметка на полу остаётся только у свободных (пока это контейнеры для существ). */
+const USED_SLOTS: ReadonlySet<string> = new Set(['creature_table', 'photo_lab', 'microscope', 'nutrition', 'samples']);
 
 function canvasTexture(
   w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, srgb = true,
@@ -529,7 +538,152 @@ export class LabInterior {
 
     // ---- светящиеся дорожки от входа и отметки под будущие объекты ----
     for (const sx of [-1, 1]) b.box(M.teal, 0.08, 0.012, 3.2, sx * 0.9, 0.012, 4.6);
-    for (const slot of FUTURE_SLOTS) b.floorRect(M.pad, SLOT_W, SLOT_D, slot.x, 0.015, slot.z);
+    for (const slot of FUTURE_SLOTS) if (!USED_SLOTS.has(slot.id)) b.floorRect(M.pad, SLOT_W, SLOT_D, slot.x, 0.015, slot.z);
+
+
+    // ---- исследовательская зона (этап 8): вольер, стол, пульт, станции питания, фото, микроскоп, образцы ----
+    {
+      const cx = (PEN.x0 + PEN.x1) / 2;
+      const cz = (PEN.z0 + PEN.z1) / 2;
+      const lenX = PEN.x1 - PEN.x0;
+      const lenZ = PEN.z1 - PEN.z0;
+      const baseH = 0.45; // сплошной низ ограждения
+      const glassTop = 1.75;
+      const t = PEN_WALL;
+      const glassH = glassTop - baseH;
+
+      // пол вольера: мягкое свечение и контур
+      b.floorRect(M.patch, lenX + 0.6, lenZ + 0.6, cx, 0.02, cz);
+      b.box(M.teal, lenX, 0.012, 0.05, cx, 0.012, PEN.z0 + 0.25);
+      b.box(M.teal, lenX, 0.012, 0.05, cx, 0.012, PEN.z1 - 0.25);
+      b.box(M.teal, 0.05, 0.012, lenZ, PEN.x0 + 0.25, 0.012, cz);
+      b.box(M.teal, 0.05, 0.012, lenZ, PEN.x1 - 0.25, 0.012, cz);
+
+      // стороны ограждения: низ, стекло, верхний поручень (южная сторона с воротами посередине)
+      const wallX = (x: number, z0: number, z1: number): void => { // вдоль оси Z
+        const len = z1 - z0;
+        const mz = (z0 + z1) / 2;
+        b.box(M.panel, t, baseH, len, x, baseH / 2, mz);
+        b.box(M.glass, t * 0.6, glassH, len, x, baseH + glassH / 2, mz);
+        b.box(M.teal, t + 0.02, 0.05, len, x, glassTop, mz);
+      };
+      const wallZ = (z: number, x0: number, x1: number): void => { // вдоль оси X
+        const len = x1 - x0;
+        const mx = (x0 + x1) / 2;
+        b.box(M.panel, len, baseH, t, mx, baseH / 2, z);
+        b.box(M.glass, len, glassH, t * 0.6, mx, baseH + glassH / 2, z);
+        b.box(M.teal, len, 0.05, t + 0.02, mx, glassTop, z);
+      };
+      wallZ(PEN.z0, PEN.x0, PEN.x1);
+      wallZ(PEN.z1, PEN.x0, cx - 0.6);
+      wallZ(PEN.z1, cx + 0.6, PEN.x1);
+      wallX(PEN.x0, PEN.z0, PEN.z1);
+      wallX(PEN.x1, PEN.z0, PEN.z1);
+      // ворота (закрыты): рама и светящиеся канты
+      b.box(M.dark, 1.2, 0.06, t + 0.04, cx, glassTop + 0.03, PEN.z1);
+      b.box(M.teal, 0.05, glassTop, t + 0.04, cx - 0.6, glassTop / 2, PEN.z1);
+      b.box(M.teal, 0.05, glassTop, t + 0.04, cx + 0.6, glassTop / 2, PEN.z1);
+      b.box(M.metal, 1.14, baseH, t + 0.02, cx, baseH / 2, PEN.z1);
+      b.box(M.glass, 1.14, glassH, t * 0.6, cx, baseH + glassH / 2, PEN.z1);
+      // стойки по углам и через каждые ~1,4 м
+      const post = (x: number, z: number): void => b.box(M.dark, 0.12, glassTop + 0.05, 0.12, x, (glassTop + 0.05) / 2, z);
+      for (const x of [PEN.x0, PEN.x0 + lenX / 3, PEN.x0 + (2 * lenX) / 3, PEN.x1]) { post(x, PEN.z0); post(x, PEN.z1); }
+      for (const z of [PEN.z0 + lenZ / 2]) { post(PEN.x0, z); post(PEN.x1, z); }
+
+      // подстилка для отдыха и миска у станции питания
+      b.cyl(M.teal, 0.84, 0.86, 0.03, REST_SPOT.x, 0.015, REST_SPOT.z, 14);
+      b.cyl(M.crate, 0.78, 0.8, 0.1, REST_SPOT.x, 0.06, REST_SPOT.z, 14);
+      b.cyl(M.metal, 0.2, 0.15, 0.1, BOWL.x, 0.05, BOWL.z, 10);
+      b.cyl(M.cyan, 0.15, 0.15, 0.02, BOWL.x, 0.1, BOWL.z, 10);
+
+      // карточка «Исследовательский стол» (слот creature_table): стол у южной стороны вольера
+      table(-7.0, -0.9, 3.0, 0.9, 0.9);
+      b.box(M.blue, 2.6, 0.02, 0.5, -7.0, 0.91, -0.95); // светящаяся панель
+      monitor(-7.9, -0.9, 0.92, 'z');
+      for (let i = 0; i < 9; i++) b.box(M.cyan, 0.02, i % 3 === 0 ? 0.08 : 0.04, 0.04, -8.0 + i * 0.25, 0.94, -1.25); // линейка у стекла
+      b.box(M.dark, 0.5, 0.18, 0.3, -6.4, 1.0, -0.8); // сканер
+      b.box(M.cyan, 0.5, 0.02, 0.3, -6.4, 1.1, -0.8);
+      flask(-5.9, 0.92, -0.7, 0.09, M.teal);
+      flask(-5.75, 0.92, -1.0, 0.07, M.amber);
+
+      // пульт наблюдения у восточного конца стола
+      b.box(M.metal, 0.6, 0.9, 0.6, -5.0, 0.45, -0.9);
+      b.box(M.dark, 0.64, 0.08, 0.64, -5.0, 0.94, -0.9);
+      b.box(M.screen, 0.5, 0.34, 0.04, -5.0, 1.2, -0.72);
+      b.box(M.cyan, 0.34, 0.04, 0.05, -5.0, 1.25, -0.7);
+      boxes.push({ x: -5.0, z: -0.9, hw: 0.3, hd: 0.3 });
+
+      // станция питания (слот nutrition) у восточного ограждения: отсек, образцы, лоток в вольер
+      b.box(M.metal, 0.5, 1.0, 0.9, -3.9, 0.5, BOWL.z);
+      b.box(M.dark, 0.54, 0.08, 0.94, -3.9, 1.04, BOWL.z);
+      b.box(M.screen, 0.04, 0.4, 0.6, -3.63, 0.75, BOWL.z);
+      b.box(M.amber, 0.05, 0.05, 0.4, -3.62, 0.5, BOWL.z);
+      for (let i = 0; i < 4; i++) b.cyl(LIQUID[i], 0.07, 0.07, 0.16, -3.9, 1.16, BOWL.z - 0.3 + i * 0.2, 8);
+      b.box(M.metal, 0.3, 0.12, 0.4, -4.27, 0.78, BOWL.z); // лоток к вольеру
+      b.box(M.teal, 0.14, 0.32, 0.5, PEN.x1, 0.82, BOWL.z);
+      boxes.push({ x: -3.9, z: BOWL.z, hw: 0.25, hd: 0.45 });
+
+      // эхо-анализатор у восточного ограждения (юг)
+      b.box(M.metal, 0.5, 1.0, 0.8, -3.9, 0.5, -2.2);
+      b.box(M.dark, 0.54, 0.08, 0.84, -3.9, 1.04, -2.2);
+      b.cyl(M.teal, 0.2, 0.2, 0.03, -3.9, 1.1, -2.2, 12);
+      b.sphere(M.cyan, 0.13, -3.9, 1.26, -2.2);
+      b.box(M.screen, 0.04, 0.4, 0.55, -3.63, 0.75, -2.2);
+      b.box(M.cyan, 0.05, 0.05, 0.3, -3.62, 0.5, -2.2);
+      b.box(M.dark, 0.06, 0.1, 0.5, PEN.x1 - 0.1, 0.65, ANALYZER_POINT.z + 0.05); // датчик у стекла
+      boxes.push({ x: -3.9, z: -2.2, hw: 0.25, hd: 0.4 });
+
+      // фотоаналитическая станция (слот photo_lab)
+      table(-4.6, 4.4, 2.0, 0.9, 0.9);
+      monitor(-5.0, 4.55, 0.92, 'z');
+      b.box(M.dark, 0.6, 0.04, 0.45, -4.2, 0.94, 4.35); // планшет для снимков
+      b.box(M.screen, 0.52, 0.02, 0.38, -4.2, 0.97, 4.35);
+      b.box(M.amber, 0.16, 0.02, 0.1, -4.2, 0.99, 4.35);
+      flask(-3.7, 0.92, 4.5, 0.08, M.cyan);
+
+      // микроскоп (слот microscope)
+      table(4.6, 4.4, 2.0, 0.9, 0.9);
+      b.box(M.dark, 0.4, 0.05, 0.3, 4.6, 0.93, 4.4);
+      b.cyl(M.metal, 0.04, 0.05, 0.4, 4.7, 1.15, 4.5, 6);
+      b.box(M.metal, 0.08, 0.08, 0.3, 4.62, 1.38, 4.4);
+      b.cyl(M.cyan, 0.04, 0.05, 0.25, 4.5, 1.32, 4.3, 6);
+      b.cyl(M.teal, 0.1, 0.1, 0.02, 4.55, 0.98, 4.4, 8);
+      b.box(M.screen, 0.5, 0.34, 0.04, 5.2, 1.1, 4.55);
+      flask(4.0, 0.92, 4.55, 0.08, M.amber);
+
+      // хранилище образцов (слот samples): шкаф с контейнерами за стеклом
+      b.box(M.metal, 1.4, 1.6, 0.6, 3.9, 0.8, -3.5);
+      b.box(M.glass, 1.3, 1.2, 0.04, 3.9, 0.9, -3.17);
+      for (const y of [0.45, 0.95, 1.4]) {
+        b.box(M.panel, 1.3, 0.04, 0.5, 3.9, y, -3.5);
+        for (let i = 0; i < 4; i++) b.cyl(LIQUID[(i + Math.round(y * 3)) % 4], 0.08, 0.08, 0.2, 3.9 - 0.45 + i * 0.3, y + 0.12, -3.5, 8);
+      }
+      b.box(M.teal, 1.42, 0.04, 0.04, 3.9, 1.62, -3.2);
+      boxes.push({ x: 3.9, z: -3.5, hw: 0.7, hd: 0.3 });
+
+      // ограждение вольера: игрок не заходит внутрь, существо не выходит
+      boxes.push({ x: cx, z: PEN.z0, hw: lenX / 2 + 0.05, hd: t / 2 + 0.03 });
+      boxes.push({ x: cx - lenX / 4 - 0.15, z: PEN.z1, hw: lenX / 4 - 0.15, hd: t / 2 + 0.03 });
+      boxes.push({ x: cx + lenX / 4 + 0.15, z: PEN.z1, hw: lenX / 4 - 0.15, hd: t / 2 + 0.03 });
+      boxes.push({ x: cx, z: PEN.z1, hw: 0.6, hd: t / 2 + 0.03 });
+      boxes.push({ x: PEN.x0, z: cz, hw: t / 2 + 0.03, hd: lenZ / 2 });
+      boxes.push({ x: PEN.x1, z: cz, hw: t / 2 + 0.03, hd: lenZ / 2 });
+      // подвесы вывески
+      for (const dx of [-1.2, 1.2]) b.box(M.dark, 0.03, 1.2, 0.03, cx + dx, 3.6, PEN.z1 - 0.1);
+
+      // отметки на полу там, где стоит игрок у станции
+      const mark = (x: number, z: number, w = 1.4, d = 0.9): void => {
+        for (const sz of [-1, 1]) b.box(M.teal, w, 0.012, 0.05, x, 0.012, z + sz * (d / 2));
+        for (const sx of [-1, 1]) b.box(M.teal, 0.05, 0.012, d, x + sx * (w / 2), 0.012, z);
+      };
+      mark(-7.4, 0.2, 1.8);
+      mark(-5.0, 0.2);
+      mark(-3.1, -3.5, 0.9, 1.1);
+      mark(-3.1, -2.2, 0.9, 0.9);
+      mark(-4.6, 3.3, 1.6);
+      mark(4.6, 3.3, 1.6);
+      mark(3.9, -2.5, 1.6);
+    }
 
     b.build(this.group);
 
@@ -543,6 +697,8 @@ export class LabInterior {
     sign('МАГАЗИН', -HX + 0.04, 3.4, 2.4, Math.PI / 2);
     sign('СБОРКА', HX - 0.04, 3.4, 2.4, -Math.PI / 2);
     sign('ВЫХОД', 0, DOOR_H + 0.7, HZ - 0.04, Math.PI);
+    // Вывеска над вольером на двух тонких подвесах.
+    sign('ИССЛЕДОВАНИЕ', (PEN.x0 + PEN.x1) / 2, 3.0, PEN.z1 - 0.1, 0);
 
     // ---- то, что двигается: парящий кристалл и два кольца ----
     this.crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.4, 0).scale(1, 1.7, 1), M.cyan);
@@ -565,6 +721,14 @@ export class LabInterior {
       { id: 'shop', label: 'Магазин компонентов', x: -7.5, z: 2.4, r: 2.1 },
       { id: 'craft', label: 'Сборка устройств', x: 7.5, z: 2.4, r: 2.1 },
       { id: 'exit', label: 'Выйти наружу', x: 0, z: HZ - 0.7, r: 1.4 },
+      // исследовательская зона: точки, где стоит игрок (перед столом и пультом — южнее стекла вольера)
+      { id: 'table', label: 'Исследовательский стол', x: -7.4, z: 0.2, r: 1.15 },
+      { id: 'observe', label: 'Пульт наблюдения', x: -5.0, z: 0.2, r: 1.1 },
+      { id: 'feeding', label: 'Станция питания', x: -3.1, z: BOWL.z, r: 1.2 },
+      { id: 'analyzer', label: 'Эхо-анализатор', x: -3.1, z: -2.2, r: 1.0 },
+      { id: 'photo', label: 'Фотоаналитическая станция', x: -4.6, z: 3.3, r: 1.3 },
+      { id: 'microscope', label: 'Микроскоп', x: 4.6, z: 3.3, r: 1.3 },
+      { id: 'samples', label: 'Хранилище образцов', x: 3.9, z: -2.5, r: 1.1 },
     ];
     this.area = { floorY: 0, ceilY: H, minX: -HX, maxX: HX, minZ: -HZ, maxZ: HZ, boxes };
     this.group.visible = false;

@@ -158,7 +158,7 @@ export class EchoScanner {
 
     // След существа: только в Обычном восприятии (в Ином зверь и так виден) и только приблизительно.
     const c = this.creature.group.position;
-    const traceNear = this.mode === 'normal' && Math.hypot(c.x - x, c.z - z) < RADIUS;
+    const traceNear = this.mode === 'normal' && !this.creature.inLab && Math.hypot(c.x - x, c.z - z) < RADIUS;
     this.trace.visible = traceNear;
     if (traceNear) {
       const sx = Math.round(c.x / SNAP) * SNAP;

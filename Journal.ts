@@ -1,5 +1,6 @@
 import type { PerceptionMode } from './Perception';
 import { isPhotoId, isPhotoQuality, QUALITY_RANK, type PhotoMeta, type PhotoQuality } from './PhotoTypes';
+import type { ResearchCardView } from './LabResearch';
 
 // ---- данные существ (неизменяемые описания) ------------------------------------------------------------------------
 
@@ -194,6 +195,8 @@ export interface JournalCard {
   observations: { text: string; count: number; last: number }[];
   /** Запись об изученном существе; у неизученного null. */
   note: string | null;
+  /** Результаты исследований в лаборатории; null — существо ещё не исследовалось. Скрытых данных здесь нет. */
+  research: ResearchCardView | null;
 }
 
 // ---- сам журнал ------------------------------------------------------------------------------------------------------
@@ -225,6 +228,8 @@ export interface AddPhotoResult {
  */
 export class Journal {
   private readonly records = new Map<string, CreatureRecord>();
+  /** Результаты лабораторных исследований. Хранит и сохраняет их LabResearch, журнал только показывает. */
+  private readonly research = new Map<string, { view: ResearchCardView; traits: Partial<Record<TraitKey, string>> }>();
 
   private record(id: string): CreatureRecord | null {
     if (!creatureInfo(id)) return null;
@@ -240,10 +245,38 @@ export class Journal {
     return this.records.get(id)?.status === 'studied';
   }
 
-  /** Запись в журнале уже есть (видна игроку). */
+  /** Запись в журнале уже есть (видна игроку): есть снимок, существо изучено или в лаборатории начаты исследования. */
   isUnlocked(id: string): boolean {
     const r = this.records.get(id);
+    if (this.research.get(id)?.view.started) return true;
     return !!r && (r.status === 'studied' || r.photos.length > 0);
+  }
+
+  /**
+   * Лаборатория передаёт сюда актуальные результаты исследований. view == null — убрать раздел.
+   * traits — известные характеристики (только то, что уже изучено).
+   */
+  setResearch(id: string, view: ResearchCardView | null, traits: Partial<Record<TraitKey, string>> = {}): void {
+    if (!creatureInfo(id)) return;
+    if (view) this.research.set(id, { view, traits });
+    else this.research.delete(id);
+  }
+
+  /** Существо изучено полностью: в журнале открывается его название. Возвращает false, если уже было изучено. */
+  markStudied(id: string): boolean {
+    const r = this.record(id);
+    if (!r || r.status === 'studied') return false;
+    r.status = 'studied';
+    return true;
+  }
+
+  /** Качество лучшего снимка существа; null — снимков нет. */
+  bestPhotoQuality(id: string): PhotoQuality | null {
+    const r = this.records.get(id);
+    if (!r || r.photos.length === 0) return null;
+    let best: PhotoQuality = r.photos[0].quality;
+    for (const p of r.photos) if (QUALITY_RANK[p.quality] > QUALITY_RANK[best]) best = p.quality;
+    return best;
   }
 
   /** id изученных существ — для поля creatures в сохранении. */
@@ -352,13 +385,15 @@ export class Journal {
   cards(): JournalCard[] {
     const cards: JournalCard[] = [];
     for (const info of ALL) {
-      const r = this.records.get(info.id);
-      if (!r || !this.isUnlocked(info.id)) continue;
+      if (!this.isUnlocked(info.id)) continue;
+      const r = this.record(info.id); // запись могла открыться только из-за исследований, без снимков
+      if (!r) continue;
       const studied = r.status === 'studied';
+      const research = this.research.get(info.id);
       cards.push({
         id: info.id,
         title: studied ? info.name : UNKNOWN_NAME,
-        status: studied ? 'Изучено' : 'Не изучено',
+        status: studied ? 'Изучено' : research?.view.started ? 'Изучается' : 'Не изучено',
         studied,
         category: info.category,
         perception: PERCEPTION_LABEL[info.perception],
@@ -366,13 +401,14 @@ export class Journal {
           .sort((a, b) => b.takenAt - a.takenAt)
           .map((p) => ({ id: p.id, quality: p.quality, takenAt: p.takenAt })),
         traits: TRAITS.map((t) => {
-          const value = r.revealed.has(t.key) ? info.traits[t.key] : undefined;
+          const value = research?.traits[t.key] ?? (r.revealed.has(t.key) ? info.traits[t.key] : undefined);
           return { label: t.label, value: value ?? UNKNOWN_VALUE, known: value !== undefined };
         }),
         observations: [...r.observations]
           .sort((a, b) => a.first - b.first)
           .map((o) => ({ text: OBSERVATION_TEXT[o.kind], count: o.count, last: o.last })),
         note: studied ? info.note : null,
+        research: research ? research.view : null,
       });
     }
     return cards;

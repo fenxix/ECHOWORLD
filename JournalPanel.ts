@@ -1,4 +1,5 @@
 import type { JournalCard, JournalPhoto } from './Journal';
+import type { ResearchCardView } from './LabResearch';
 import { QUALITY_LABEL } from './PhotoTypes';
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
@@ -134,9 +135,53 @@ export class JournalPanel {
       body.appendChild(ul);
     }
     if (c.note) body.appendChild(node('div', 'jnote', c.note));
+    if (c.research) body.appendChild(this.buildResearch(c.research));
 
     card.append(media, body);
     return card;
+  }
+
+  /** Раздел «Исследования»: по каждому направлению статус, прогресс, известное и неизвестное; затем кормление. */
+  private buildResearch(r: ResearchCardView): HTMLElement {
+    const box = node('div', 'jres');
+    box.appendChild(node('div', 'jlabel', 'Исследования'));
+    const sub = r.inLab ? 'Эхолис сейчас в лаборатории.' : 'Эхолис сейчас не в лаборатории.';
+    const when = r.lastAt ? ' Последнее исследование: ' + formatDate(r.lastAt) + '.' : '';
+    box.appendChild(node('div', 'jresmeta', sub + ' Проведено действий: ' + r.tests + '.' + when));
+    for (const d of r.directions) {
+      const dir = node('div', 'jdir ' + d.status);
+      const head = node('div', 'jdirhead');
+      head.append(node('span', 'jdirtitle', d.title), node('span', 'jdirstatus', d.statusText));
+      const bar = node('div', 'jbar');
+      const fill = node('span', 'jbarfill');
+      fill.style.width = d.percent + '%';
+      bar.appendChild(fill);
+      dir.append(head, bar, node('div', 'jdirprog', d.progressText));
+      if (d.known.length > 0) {
+        const ul = node('ul', 'jknown');
+        for (const k of d.known) ul.appendChild(node('li', '', k.value.startsWith('×') ? k.label + ' ' + k.value : k.label + ': ' + k.value));
+        dir.appendChild(ul);
+      }
+      if (d.unknown.length > 0) dir.appendChild(node('div', 'junk', 'Неизвестно: ' + d.unknown.join(', ')));
+      if (d.hint) dir.appendChild(node('div', 'jhint', d.hint));
+      box.appendChild(dir);
+    }
+    if (r.feeding.length > 0) {
+      box.appendChild(node('div', 'jlabel', 'Результаты кормления'));
+      const ul = node('ul', 'jobs');
+      for (const f of r.feeding) {
+        ul.appendChild(node('li', '', f.name + ': проб ' + f.tests + ' — съел ' + f.eat + ', отказался ' + f.refuse + ', интерес ' + f.interest + ' (' + f.verdict + ')'));
+      }
+      box.appendChild(ul);
+    }
+    if (r.behavior.length > 0) {
+      box.appendChild(node('div', 'jlabel', 'Наблюдения в лаборатории'));
+      const ul = node('ul', 'jobs');
+      for (const b of r.behavior) ul.appendChild(node('li', '', b.text + ' (×' + b.count + (b.confirmed ? ', подтверждено' : '') + ')'));
+      box.appendChild(ul);
+    }
+    if (r.canReport) box.appendChild(node('div', 'jhint', 'Все направления завершены: составьте итоговый отчёт на исследовательском столе.'));
+    return box;
   }
 
   private pair(k: string, v: string): HTMLElement {
