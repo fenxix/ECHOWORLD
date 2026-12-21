@@ -45,6 +45,7 @@ export class Forest {
   readonly trees: TreeSpot[] = [];
   readonly rocks: Collider[] = [];
   private readonly grass: THREE.InstancedMesh;
+  private readonly treeMeshes: THREE.InstancedMesh[] = [];
 
   constructor() {
     const rand = rng(1337);
@@ -99,6 +100,7 @@ export class Forest {
     crownA.count = n;
     crownB.count = n;
     [trunks, crownA, crownB].forEach(finish);
+    this.treeMeshes.push(trunks, crownA, crownB);
 
     // --- Камни ---
     const ROCKS = 36;
@@ -161,6 +163,22 @@ export class Forest {
     finish(this.grass);
 
     this.group.add(trunks, crownA, crownB, rocks, this.grass);
+  }
+
+  /** Убирает обычные деревья внутри кругов (вызывать один раз): остальной лес не сдвигается. */
+  clearTrees(areas: Collider[]): void {
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = this.trees.length - 1; i >= 0; i--) {
+      const t = this.trees[i];
+      if (!areas.some((a) => Math.hypot(a.x - t.x, a.z - t.z) < a.r + t.r)) continue;
+      this.treeMeshes.forEach((mesh) => {
+        mesh.setMatrixAt(i, zero);
+        mesh.instanceMatrix.needsUpdate = true;
+      });
+      this.trees.splice(i, 1);
+      const c = this.colliders.findIndex((o) => o.x === t.x && o.z === t.z);
+      if (c >= 0) this.colliders.splice(c, 1);
+    }
   }
 
   /** Сколько травинок рисовать (переключатель качества). */

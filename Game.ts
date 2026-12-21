@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Input } from './Input';
 import { Hud } from './Hud';
 import { Forest } from './Forest';
+import { plantAncientTrees } from './AncientTrees';
 import { Player } from './Player';
 import { CameraRig } from './CameraRig';
 import { Perception } from './Perception';
@@ -107,6 +108,18 @@ export class Game {
     { x: 8, z: -6, r: 5 },
     { x: this.creature.homeX, z: this.creature.homeZ, r: 9 },
   ], { trees: this.forest.trees, rocks: this.forest.rocks, spots: this.resources.spots });
+  // Древние деревья — после ресурсов и лаборатории, чтобы их раскладка осталась прежней.
+  private readonly ancient = plantAncientTrees(this.forest, {
+    keepOut: [
+      { x: 0, z: 0, r: 16 }, // стартовая поляна
+      { x: 8, z: -6, r: 6 }, // большой эхо-кристалл
+      { x: this.creature.homeX, z: this.creature.homeZ, r: 10 },
+      { x: this.lab.x, z: this.lab.z, r: 20 },
+      { x: this.lab.doorX, z: this.lab.doorZ, r: 9 },
+    ],
+    door: { x: this.lab.doorX, z: this.lab.doorZ },
+    spots: this.resources.spots,
+  });
   private readonly scanner = new EchoScanner(this.resources, this.creature);
   private readonly lantern = new Lantern();
   // Камера: деревья, камни и стены здания заслоняют существо — те же круги и прямоугольники, что у столкновений.
@@ -115,6 +128,7 @@ export class Game {
     [
       ...this.forest.trees.map((t) => ({ x: t.x, z: t.z, r: t.r, h: TREE_SIGHT_H })),
       ...this.forest.rocks.map((r) => ({ x: r.x, z: r.z, r: r.r, h: ROCK_SIGHT_H })),
+      ...this.ancient,
     ],
     this.lab.walls,
   );
