@@ -9,7 +9,7 @@ const WALK_SPEED = 3.6; // м/с (раньше было 5 — стало мед�
 const RUN_SPEED = 6; // зарезервировано под будущий режим бега, пока не используется
 const ACCEL = 10; // «резкость» разгона, 1/с: чем больше, тем отзывчивее
 const DECEL = 8; // «резкость» торможения, 1/с
-const RADIUS = 0.4;
+const RADIUS = 0.3;
 const LIMIT = 70; // граница мира от центра
 
 // ---- модель и анимации -------------------------------------------------------------------------------------------
@@ -479,6 +479,17 @@ export class Player {
     for (const c of this.colliders) {
       const dx = p.x - c.x;
       const dz = p.z - c.z;
+      if (c.oval) {
+        const cos = Math.cos(c.oval.rot), sin = Math.sin(c.oval.rot);
+        const lx = dx * cos - dz * sin, lz = dx * sin + dz * cos;
+        const k = Math.hypot(lx / (c.oval.a + RADIUS), lz / (c.oval.b + RADIUS));
+        if (k < 1 && k > 1e-3) {
+          const nx = lx / k, nz = lz / k;
+          p.x = c.x + nx * cos + nz * sin;
+          p.z = c.z - nx * sin + nz * cos;
+        }
+        continue;
+      }
       const min = c.r + RADIUS;
       const d2 = dx * dx + dz * dz;
       if (d2 < min * min && d2 > 1e-6) {
