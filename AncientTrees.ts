@@ -124,13 +124,30 @@ function buildTree(v: Variant, x: number, z: number, wood: Builder, glow: Builde
   const y = heightAt(x, z);
   const ground = (lx: number, lz: number) => heightAt(x + lx, z + lz) - y; // корни и мох лежат по рельефу
 
-  wood.limb(v.trunk, v.r0, v.r1, BARK, 11);
-  out.push({ x, z, r: v.r0 + 0.1, h: 7 });
+  let low = 0;
+  for (let j = 0; j < 8; j++) low = Math.min(low, ground(Math.cos(j * 0.785) * v.r0 * 1.2, Math.sin(j * 0.785) * v.r0 * 1.2));
+  const trunk = v.trunk.map((p, k): P => (k ? p : [p[0], Math.min(p[1], low - 0.3), p[2]]));
+  wood.limb(trunk, v.r0, v.r1, BARK, 13, 0.19);
+  out.push({ x, z, r: v.r0 + 0.1, h: v.trunk[v.trunk.length - 1][1] + 0.5 });
+
+  // наплывы коры вдоль ствола
+  for (let k = 0; k < 6; k++) {
+    const a = k * 1.05 + 0.2;
+    wood.limb(trunk.slice(0, 4).map((p, i): P => {
+      const r = THREE.MathUtils.lerp(v.r0, v.r1, i / (trunk.length - 1)) * 1.02;
+      return [p[0] + Math.cos(a + i * 0.25) * r, p[1], p[2] + Math.sin(a + i * 0.25) * r];
+    }), 0.2, 0.05, k % 2 ? BARK_OLD : BARK, 4, 0);
+  }
 
   v.branches.forEach((b) => {
     const [, mid, tip] = b;
     wood.limb(b, v.r1 * 0.75, 0.14, BARK_OLD, 6);
     wood.blob(tip, v.crown, v.crown * 0.6, v.crown, LEAF);
+    for (const side of [-1, 1]) {
+      const end: P = [tip[0] - side * tip[2] * 0.3, tip[1] - 0.3 + side * 0.4, tip[2] + side * tip[0] * 0.3];
+      wood.limb([mid, end], v.r1 * 0.25, 0.05, BARK_OLD, 4, 0);
+      wood.blob(end, v.crown * 0.6, v.crown * 0.4, v.crown * 0.6, side < 0 ? LEAF_B : LEAF);
+    }
     wood.blob([mid[0] * 0.8, tip[1] + 0.5, mid[2] * 0.8], v.crown * 0.75, v.crown * 0.55, v.crown * 0.75, LEAF_B);
     // свисающая светящаяся нить с «плодом»
     const len = 1.2 + Math.abs(tip[0]) * 0.2;
@@ -147,10 +164,15 @@ function buildTree(v: Variant, x: number, z: number, wood: Builder, glow: Builde
       return [lx, ground(lx, lz) + h, lz];
     };
     const L = v.rootLen;
-    wood.limb([[c * 0.5, 2.3, s * 0.5], at(v.r0 + 0.3, 1), at(L * 0.72, 0.45, 0.3), at(L, -0.3, -0.2)],
+    wood.limb([[c * 0.5, 2.3, s * 0.5], at(v.r0 + 0.3, 1), at((v.r0 + 0.3 + L * 0.72) / 2, 0.65, 0.2), at(L * 0.72, 0.45, 0.3), at(L, -0.3, -0.2)],
       v.r0 * 0.42, 0.14, BARK_OLD, 7);
-    const d = v.r0 + 0.9;
-    out.push({ x: x + c * d, z: z + s * d, r: 0.45, h: 0.9 });
+    for (const [d, bend, r] of [[v.r0 + 0.7, 0.1, 0.55], [L * 0.72, 0.3, 0.38]]) {
+      out.push({ x: x + c * d - s * bend, z: z + s * d + c * bend, r, h: 0.9 });
+    }
+    for (const off of [-0.4, 0.4]) { // контрфорсы между стволом и корнем
+      const bx = Math.cos(a + off), bz = Math.sin(a + off), d = v.r0 + 0.45;
+      wood.limb([[bx * v.r0 * 0.7, 1.7, bz * v.r0 * 0.7], [bx * d, ground(bx * d, bz * d) - 0.15, bz * d]], v.r0 * 0.24, 0.08, BARK, 5, 0.1);
+    }
     wood.blob(at(v.r0 + 0.8, 0.95), 0.55, 0.14, 0.45, MOSS);
     // мох и пучки папоротника между корнями
     const mx = Math.cos(a + 0.6) * (v.r0 + 0.35), mz = Math.sin(a + 0.6) * (v.r0 + 0.35);

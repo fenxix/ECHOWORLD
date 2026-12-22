@@ -82,6 +82,8 @@ export function bringForestAlive(forest: Forest, ancient: readonly Collider[], l
     flowers.setColorAt(i, col.set(palette[Math.floor(i / 6) % palette.length]));
   }
 
+  const inTree = (x: number, z: number) => ancient.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 0.6);
+
   // Кусты и грибы
   const scatter = (geo: THREE.BufferGeometry, color: number, glow: number, count: number, min: number, max: number) => {
     const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color, emissive: glow }), count);
@@ -91,7 +93,7 @@ export function bringForestAlive(forest: Forest, ancient: readonly Collider[], l
       o.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
       o.position.y = heightAt(o.position.x, o.position.z);
       o.scale.setScalar(rnd(min, max));
-      if (Math.hypot(o.position.x - lab.x, o.position.z - lab.z) < 16) o.scale.setScalar(0);
+      if (Math.hypot(o.position.x - lab.x, o.position.z - lab.z) < 16 || inTree(o.position.x, o.position.z)) o.scale.setScalar(0);
       o.updateMatrix();
       mesh.setMatrixAt(i, o.matrix);
     }
@@ -134,6 +136,7 @@ export function bringForestAlive(forest: Forest, ancient: readonly Collider[], l
   forest.group.add(flies, flowers, leaves);
 
   return (t: number, player: THREE.Vector3) => {
+    if (!forest.group.visible) return; // в лаборатории лес не обновляем
     time.value = t;
     seeds.forEach((s, i) => {
       const k = (s.t + t * s.v) % 1;
