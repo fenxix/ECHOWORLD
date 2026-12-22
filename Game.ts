@@ -3,6 +3,7 @@ import { Input } from './Input';
 import { Hud } from './Hud';
 import { Forest } from './Forest';
 import { plantAncientTrees } from './AncientTrees';
+import { bringForestAlive } from './Alive';
 import { Player } from './Player';
 import { CameraRig } from './CameraRig';
 import { Perception } from './Perception';
@@ -120,6 +121,8 @@ export class Game {
     door: { x: this.lab.doorX, z: this.lab.doorZ },
     spots: this.resources.spots,
   });
+  private readonly alive = bringForestAlive(this.forest, this.ancient);
+
   private readonly scanner = new EchoScanner(this.resources, this.creature);
   private readonly lantern = new Lantern();
   // Камера: деревья, камни и стены здания заслоняют существо — те же круги и прямоугольники, что у столкновений.
@@ -350,6 +353,7 @@ export class Game {
     this.rig.update(dt, this.player.position, this.input);
     this.perception.update(dt);
     this.lantern.update(dt);
+    this.alive(time, this.player.position);
     this.scanner.update(dt, time, this.player.position);
     if (this.scanner.tickKey !== this.scannerKey) {
       this.scannerKey = this.scanner.tickKey;
