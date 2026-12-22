@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Forest, Collider } from './Forest';
 import { heightAt } from './terrain';
 
 /** Живой лес: ветер, светлячки, цветы, падающие листья. */
-export function bringForestAlive(forest: Forest, ancient: readonly Collider[]) {
+export function bringForestAlive(forest: Forest, ancient: readonly Collider[], lab: { x: number; z: number }) {
   const time = { value: 0 };
   const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -79,6 +80,45 @@ export function bringForestAlive(forest: Forest, ancient: readonly Collider[]) {
     const x = cx + rnd(-1.2, 1.2), z = cz + rnd(-1.2, 1.2);
     flowers.setMatrixAt(i, m.makeTranslation(x, heightAt(x, z), z));
     flowers.setColorAt(i, col.set(palette[Math.floor(i / 6) % palette.length]));
+  }
+
+  // Кусты и грибы
+  const scatter = (geo: THREE.BufferGeometry, color: number, glow: number, count: number, min: number, max: number) => {
+    const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color, emissive: glow }), count);
+    const o = new THREE.Object3D();
+    for (let i = 0; i < count; i++) {
+      const a = rnd(0, 6.28), r = rnd(9, 70);
+      o.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      o.position.y = heightAt(o.position.x, o.position.z);
+      o.scale.setScalar(rnd(min, max));
+      if (Math.hypot(o.position.x - lab.x, o.position.z - lab.z) < 16) o.scale.setScalar(0);
+      o.updateMatrix();
+      mesh.setMatrixAt(i, o.matrix);
+    }
+    mesh.frustumCulled = false;
+    forest.group.add(mesh);
+  };
+  scatter(new THREE.IcosahedronGeometry(0.6, 0).scale(1, 0.7, 1).translate(0, 0.25, 0), 0x3f7a45, 0, 110, 0.6, 1.3);
+  const cap = new THREE.SphereGeometry(0.16, 7, 4, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.16, 0);
+  const stem = new THREE.CylinderGeometry(0.04, 0.06, 0.18, 5).translate(0, 0.09, 0);
+  scatter(mergeGeometries([stem, cap])!, 0xd9664a, 0x331008, 90, 0.7, 1.4);
+
+  // Туман: мягкие пятна между деревьями
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  const mist = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), color: 0xbfd8d0, opacity: 0.13, transparent: true, depthWrite: false });
+  for (let i = 0; i < 24; i++) {
+    const a = rnd(0, 6.28), r = rnd(14, 65), s = new THREE.Sprite(mist);
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    s.position.set(x, heightAt(x, z) + 1, z);
+    s.scale.set(rnd(9, 16), rnd(2.5, 4), 1);
+    forest.group.add(s);
   }
 
   // Падающие листья вокруг игрока

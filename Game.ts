@@ -121,7 +121,7 @@ export class Game {
     door: { x: this.lab.doorX, z: this.lab.doorZ },
     spots: this.resources.spots,
   });
-  private readonly alive = bringForestAlive(this.forest, this.ancient);
+  private readonly alive = bringForestAlive(this.forest, this.ancient, this.lab);
 
   private readonly scanner = new EchoScanner(this.resources, this.creature);
   private readonly lantern = new Lantern();
@@ -272,6 +272,7 @@ export class Game {
     this.hud.onCamera = () => this.toggleCamera();
     this.hud.onPerception = () => this.togglePerception();
     this.hud.onInteract = () => this.interact();
+    this.hud.onJump = () => this.player.jump();
     this.hud.onJournal = () => { if (!this.trans) this.hud.toggleJournal(); };
     this.hud.onInventory = () => { if (!this.trans) this.hud.toggleInventory(); };
     onSettings(() => {

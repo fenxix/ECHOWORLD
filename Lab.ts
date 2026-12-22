@@ -909,7 +909,7 @@ export class Lab {
       b.cyl(M.metalLight, 0.16, 0.16, 0.12, lx, y0 + 0.02, lz, 8);
       b.box(mat, 0.22, 0.22, 0.22, lx, y0 + 1.65, lz);
       halos.push({ x: lx, y: y0 + 1.65, z: lz, c: col });
-      this.post(lx, lz, 0.3);
+      this.post(lx, lz, 0.12);
     };
     lampPost(-3.4, footZ + 0.9, M.cyan, HALO_CYAN);
     lampPost(3.4, footZ + 0.9, M.cyan, HALO_CYAN);
@@ -946,7 +946,8 @@ export class Lab {
       b.crystal(M.teal, 0.14, 2.0, lx + 0.25, y0 + 0.65, lz + 0.1, -0.35);
       b.crystal(M.purple, 0.12, 1.9, lx - 0.22, y0 + 0.6, lz - 0.1, 0.4);
       halos.push({ x: lx, y: y0 + 0.9, z: lz, c: HALO_TEAL });
-      this.post(lx, lz, 0.7);
+      const [wx, wz] = this.world(lx, lz);
+      this.colliders.push({ x: wx, z: wz, r: 0.5, top: this.floorY + y0 + 0.9 }); // по вазону; можно перепрыгнуть
     };
     if (!this.blocked(-2.7, footZ + PLAZA_D + 1.8, 0.8)) planter(-2.7, footZ + PLAZA_D + 1.8);
     if (!this.blocked(2.9, footZ + PLAZA_D + 4.6, 0.8)) planter(2.9, footZ + PLAZA_D + 4.6);
@@ -1107,16 +1108,19 @@ export class Lab {
     );
     let rn = 0;
     for (let tries = 0; rn < ROCKS && tries < 200; tries++) {
-      const [lx, lz] = perimeter(0.6 + rnd() * 1.6);
+      const [lx, lz] = perimeter(2 + rnd() * 1.2);
       if (inKeepOut(lx, lz) || this.blocked(lx, lz, 0.9)) continue;
       const sc = 0.45 + rnd() * 0.85;
-      q.setFromAxisAngle(up, rnd() * Math.PI * 2);
+      const yaw = rnd() * Math.PI * 2;
+      q.setFromAxisAngle(up, yaw);
       p.set(lx, this.groundY(lx, lz) + sc * 0.18, lz);
       s.set(sc * (1 + rnd() * 0.5), sc * 0.65, sc * (1 + rnd() * 0.5));
       rocks.setMatrixAt(rn, m.compose(p, q, s));
       col.setHSL(0.1, 0.05, 0.28 + rnd() * 0.12);
       rocks.setColorAt(rn, col);
-      if (sc > 0.7) this.post(lx, lz, sc * 0.9);
+      const [wx, wz] = this.world(lx, lz);
+      this.colliders.push({ x: wx, z: wz, r: 0.85 * Math.max(s.x, s.z), top: this.floorY + p.y + 0.85 * s.y,
+        oval: { a: 0.85 * s.x, b: 0.85 * s.z, rot: yaw + Math.atan2(this.sin, this.cos) } });
       rn++;
     }
     finish(rocks, rn);

@@ -16,6 +16,7 @@ export class Hud {
   readonly joy = { x: 0, y: 0 };
   onPerception: () => void = () => {};
   onInteract: () => void = () => {};
+  onJump: () => void = () => {};
   onJournal: () => void = () => {};
   onNewGame: () => void = () => {};
   onInventory: () => void = () => {};
@@ -84,6 +85,7 @@ export class Hud {
       <button class="btn small settings-btn" type="button" tabindex="-1">Настройки</button>
       <div class="joy"><div class="knob"></div></div>
       <div class="actions">
+        <button class="btn round jump" type="button" tabindex="-1">Прыжок</button>
         <button class="btn round interact" type="button" tabindex="-1">Действие</button>
         <button class="btn round main perception" type="button" tabindex="-1">Восприятие</button>
       </div>
@@ -175,6 +177,7 @@ export class Hud {
     this.newGameBtn = el(this.root, '.settings .newgame');
     this.confirmEl = el(this.root, '.settings .confirm');
 
+    this.bind(el(this.root, '.jump'), () => this.onJump());
     this.bind(el(this.root, '.interact'), () => this.onInteract());
     this.bind(this.callBtn, () => this.onCall());
     this.bind(this.perceptionBtn, () => this.onPerception());

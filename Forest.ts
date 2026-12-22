@@ -6,6 +6,10 @@ export interface Collider {
   x: number;
   z: number;
   r: number;
+  /** Овал для вытянутых камней: полуоси и поворот. r остаётся описанным кругом. */
+  /** Высота верха: выше неё можно пройти, на неё можно встать. */
+  top?: number;
+  oval?: { a: number; b: number; rot: number };
 }
 
 export interface TreeSpot extends Collider {
@@ -133,14 +137,15 @@ export class Forest {
       const r = 0.8 * Math.max(sx, sz);
       if (this.colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + r + 0.5)) continue;
 
-      q.setFromAxisAngle(up, rand() * Math.PI * 2);
+      const rot = rand() * Math.PI * 2;
+      q.setFromAxisAngle(up, rot);
       p.set(x, heightAt(x, z) + sy * 0.25, z);
       s.set(sx, sy, sz);
       m.compose(p, q, s);
       rocks.setMatrixAt(rn, m);
       col.setHSL(0.1, 0.05, 0.35 + rand() * 0.2);
       rocks.setColorAt(rn, col);
-      this.colliders.push({ x, z, r });
+      this.colliders.push({ x, z, r, oval: { a: 0.85 * sx, b: 0.85 * sz, rot }, top: heightAt(x, z) + sy });
       this.rocks.push({ x, z, r });
       rn++;
     }

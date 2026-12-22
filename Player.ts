@@ -75,6 +75,7 @@ export class Player {
   private bodyVisible = true;
   private heading = Math.PI;
   private walk = 0;
+  private vy = 0;
   private vx = 0;
   private vz = 0;
   private curSpeed = 0;
@@ -166,8 +167,9 @@ export class Player {
     this.vx = 0;
     this.vz = 0;
     this.curSpeed = 0;
-    this.collide(p);
     p.y = this.groundY(p.x, p.z);
+    this.vy = 0;
+    this.collide(p);
   }
 
   /** Текущая скорость, м/с. */
@@ -241,7 +243,14 @@ export class Player {
     if (this.mixer) this.animate(dt);
     else this.animateFallback(dt);
 
-    p.y = this.groundY(p.x, p.z);
+    // Прыжок, гравитация и опора на камни
+    const floor = this.standY(p);
+    if (this.vy === 0 && p.y - floor < 0.25) p.y = floor;
+    else {
+      this.vy -= 18 * dt;
+      p.y += this.vy * dt;
+      if (p.y <= floor) { p.y = floor; this.vy = 0; }
+    }
   }
 
   // ---- загрузка ------------------------------------------------------------------------------------------------
@@ -470,6 +479,23 @@ export class Player {
     }
   }
 
+  jump(): void {
+    if (this.vy === 0 && this.group.position.y - this.standY(this.group.position) < 0.05) this.vy = 6.5;
+  }
+
+  /** Высота опоры: земля или верх камня под ногами. */
+  private standY(p: THREE.Vector3): number {
+    let y = this.groundY(p.x, p.z);
+    if (this.interior) return y;
+    for (const c of this.colliders) {
+      if (!c.oval || c.top === undefined || c.top > p.y + 0.35) continue;
+      const dx = p.x - c.x, dz = p.z - c.z;
+      const cos = Math.cos(c.oval.rot), sin = Math.sin(c.oval.rot);
+      if (Math.hypot((dx * cos - dz * sin) / c.oval.a, (dx * sin + dz * cos) / c.oval.b) < 1) y = Math.max(y, c.top);
+    }
+    return y;
+  }
+
   private collide(p: THREE.Vector3): void {
     if (this.interior) {
       this.collideInterior(p, this.interior);
@@ -479,6 +505,7 @@ export class Player {
     for (const c of this.colliders) {
       const dx = p.x - c.x;
       const dz = p.z - c.z;
+      if (c.top !== undefined && p.y >= c.top - 0.35) continue;
       if (c.oval) {
         const cos = Math.cos(c.oval.rot), sin = Math.sin(c.oval.rot);
         const lx = dx * cos - dz * sin, lz = dx * sin + dz * cos;
