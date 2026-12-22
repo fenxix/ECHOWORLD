@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createTerrain, heightAt } from './terrain';
+import { Builder, BARK, BARK_OLD, LEAF, LEAF_B, MOSS } from './AncientTrees';
 
 export interface Collider {
   x: number;
@@ -61,16 +62,27 @@ export class Forest {
 
     // --- Деревья: ствол + две кроны, 3 draw call на все деревья ---
     const TREES = 70;
-    const leafMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-    const trunks = new THREE.InstancedMesh(
-      faceted(new THREE.CylinderGeometry(0.25, 0.42, 3, 6).translate(0, 1.5, 0)),
-      new THREE.MeshLambertMaterial({ color: 0x5b4030 }),
-      TREES,
-    );
-    const crownA = new THREE.InstancedMesh(
-      faceted(new THREE.ConeGeometry(2.1, 3.6, 7).translate(0, 3.6, 0)), leafMat, TREES);
-    const crownB = new THREE.InstancedMesh(
-      faceted(new THREE.ConeGeometry(1.5, 3.0, 7).translate(0, 5.3, 0)), leafMat, TREES);
+    // Обычные деревья — уменьшенные родичи древних: борозды коры, корни, ветви, комья листвы
+    const wood = new Builder();
+    wood.limb([[0, -0.3, 0], [0.18, 1.3, 0], [-0.08, 2.6, 0.08], [0, 3.8, 0]], 0.42, 0.18, BARK, 9);
+    for (const a of [0.3, 2.4, 4.5]) {
+      const c = Math.cos(a), s = Math.sin(a);
+      wood.limb([[c * 0.15, 0.8, s * 0.15], [c * 0.55, 0.22, s * 0.55], [c * 1.1, -0.15, s * 1.1]], 0.18, 0.04, BARK_OLD, 5);
+    }
+    wood.limb([[0, 2.2, 0], [0.8, 3, 0.2], [1.3, 3.5, 0.3]], 0.16, 0.05, BARK_OLD, 5);
+    wood.limb([[0, 2.6, 0], [-0.8, 3.3, -0.3], [-1.3, 3.9, -0.5]], 0.14, 0.05, BARK_OLD, 5);
+    wood.blob([0.25, 0.45, 0.2], 0.3, 0.16, 0.3, MOSS);
+    const low = new Builder();
+    low.blob([1.3, 3.6, 0.3], 1.3, 0.8, 1.3, LEAF);
+    low.blob([-1.3, 4, -0.5], 1.4, 0.85, 1.4, LEAF_B);
+    low.blob([0.1, 3.5, -0.9], 1.1, 0.7, 1.1, LEAF);
+    const high = new Builder();
+    high.blob([0, 4.8, 0], 1.7, 1.1, 1.7, LEAF);
+    high.blob([0.5, 5.7, 0.4], 1.1, 0.8, 1.1, LEAF_B);
+    const leafMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const trunks = new THREE.InstancedMesh(wood.geometry(), new THREE.MeshLambertMaterial({ vertexColors: true }), TREES);
+    const crownA = new THREE.InstancedMesh(low.geometry(), leafMat, TREES);
+    const crownB = new THREE.InstancedMesh(high.geometry(), leafMat, TREES);
 
     let n = 0;
     for (let tries = 0; n < TREES && tries < 2000; tries++) {
@@ -89,7 +101,7 @@ export class Forest {
       trunks.setMatrixAt(n, m);
       crownA.setMatrixAt(n, m);
       crownB.setMatrixAt(n, m);
-      col.setHSL(0.3 + rand() * 0.08, 0.45, 0.2 + rand() * 0.1);
+      col.setHSL(0.3 + rand() * 0.08, 0.3, 0.75 + rand() * 0.2); // лёгкий оттенок поверх цветов вершин
       crownA.setColorAt(n, col);
       crownB.setColorAt(n, col);
       this.colliders.push({ x, z, r: 0.45 * sc });

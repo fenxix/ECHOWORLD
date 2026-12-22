@@ -8,12 +8,12 @@ export interface AncientCollider extends Collider {
 }
 
 type P = [number, number, number];
-const BARK = 0x4a3426, BARK_OLD = 0x35271f, LEAF = 0x1f4a38, LEAF_B = 0x2f6343, MOSS = 0x5d8a35, GLOW = 0x55f6ff;
+export const BARK = 0x4a3426, BARK_OLD = 0x35271f, LEAF = 0x1f4a38, LEAF_B = 0x2f6343, MOSS = 0x5d8a35, GLOW = 0x55f6ff;
 const FOOT = 5.2; // радиус участка, который занимает дерево с корнями
 const WORLD_LIMIT = 66;
 
 /** Копит треугольники в одну геометрию с вершинными цветами. */
-class Builder {
+export class Builder {
   private readonly pos: number[] = [];
   private readonly col: number[] = [];
   private readonly c = new THREE.Color();
