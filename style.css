@@ -530,3 +530,29 @@ html, body {
 .jknown { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 1.35; color: #c9fff0; }
 .junk { margin-top: 5px; font-size: 12px; opacity: 0.65; }
 .jhint { margin-top: 5px; font-size: 12px; color: #ffd48a; }
+
+/* --- Кнопки: сетка 2×2 справа, камера маленькая над «Действием» --- */
+.actions { display: grid; grid-template-columns: var(--b1) var(--b2); grid-template-areas: ". jump" "act main"; align-items: end; justify-items: center; }
+.actions .jump { grid-area: jump; }
+.actions .interact { grid-area: act; }
+.actions .main { grid-area: main; }
+.btn.small.camera-btn {
+  --cam-size: 52px;
+  width: var(--cam-size); height: var(--cam-size); font-size: 10px;
+  right: calc(var(--edge) + var(--b2) + var(--gap) + (var(--b1) - var(--cam-size)) / 2 + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--edge) + var(--b2) + var(--gap) + env(safe-area-inset-bottom, 0px));
+}
+#hud { --side: calc(var(--edge) + var(--b1) + var(--gap) + var(--b2) + max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px))); }
+
+/* --- Загрузочный экран --- */
+#boot { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #0b1512; color: #e8fff6; }
+#boot h1 { margin: 0; letter-spacing: 0.2em; font-size: 26px; }
+#boot .bar { width: min(260px, 60vw); height: 6px; border-radius: 3px; overflow: hidden; background: rgba(255, 255, 255, 0.15); }
+#boot .bar i { display: block; width: 40%; height: 100%; background: #7fe3c4; animation: boot 1.1s ease-in-out infinite alternate; }
+#boot.ready .bar { visibility: hidden; }
+#boot .row { display: flex; gap: 12px; min-height: 44px; }
+#boot .btn { min-width: 120px; min-height: 44px; }
+@keyframes boot { from { transform: translateX(0); } to { transform: translateX(150%); } }
+/* «Позвать» — левее сетки, чтобы не накрывать «Прыжок» и верхние кнопки */
+.btn.round.call { right: calc(var(--edge) + var(--b1) + var(--b2) + var(--gap) * 2 + env(safe-area-inset-right, 0px)); }
+#hud.cam-on .actions .jump { display: none; }

@@ -125,7 +125,7 @@ function buildTree(v: Variant, x: number, z: number, wood: Builder, glow: Builde
   const ground = (lx: number, lz: number) => heightAt(x + lx, z + lz) - y; // корни и мох лежат по рельефу
 
   wood.limb(v.trunk, v.r0, v.r1, BARK, 11);
-  out.push({ x, z, r: v.r0 + 0.35, h: 7 });
+  out.push({ x, z, r: v.r0 + 0.1, h: 7 });
 
   v.branches.forEach((b) => {
     const [, mid, tip] = b;
@@ -150,7 +150,7 @@ function buildTree(v: Variant, x: number, z: number, wood: Builder, glow: Builde
     wood.limb([[c * 0.5, 2.3, s * 0.5], at(v.r0 + 0.3, 1), at(L * 0.72, 0.45, 0.3), at(L, -0.3, -0.2)],
       v.r0 * 0.42, 0.14, BARK_OLD, 7);
     const d = v.r0 + 0.9;
-    out.push({ x: x + c * d, z: z + s * d, r: 0.65, h: 0.9 });
+    out.push({ x: x + c * d, z: z + s * d, r: 0.45, h: 0.9 });
     wood.blob(at(v.r0 + 0.8, 0.95), 0.55, 0.14, 0.45, MOSS);
     // мох и пучки папоротника между корнями
     const mx = Math.cos(a + 0.6) * (v.r0 + 0.35), mz = Math.sin(a + 0.6) * (v.r0 + 0.35);
