@@ -3,6 +3,7 @@ import logo from './echo-worlds-logo.png';
 import hero from './menu-hero.png';
 import bg from './menu-bg.svg';
 import { Game } from './Game';
+import { mountAccount } from './account';
 import { SaveManager } from './SaveSystem';
 import { createDefaultBackend } from './SaveStorage';
 import { settings, update, applyDom, type Settings } from './settings';
@@ -143,7 +144,7 @@ export function startMenu(app: HTMLElement): void {
       );
     } else if (screen === 'coop') {
       box.append(back(), el('h2', '', 'Совместная игра'));
-      coop(box);
+      mountAccount(box, coop); // комнаты доступны после входа и выбора никнейма
     } else if (screen === 'settings') {
       box.append(back(), el('h2', '', 'Настройки'));
       tabs(box, TABS.map(([name, rows, note]) => [name, () => [...rows.map(row), el('p', 'note', note)]]));

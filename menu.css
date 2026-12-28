@@ -33,3 +33,6 @@ body.in-menu #rotate,#hud .settings-btn,body.no-fps .fps,body.no-hints .prompt{d
 #hud .actions,#hud .quick{zoom:var(--ui-scale,1)}
 #hud .joy{scale:var(--joy-scale,1);transform-origin:bottom left}
 @media (orientation:portrait){#menu .screen{width:100%}#menu .bg::after{background:radial-gradient(ellipse 34% 12% at 78% 100%,rgba(130,205,205,.14),transparent 72%),radial-gradient(ellipse 100% 90% at 50% 50%,transparent 55%,rgba(1,6,12,.4) 100%),linear-gradient(180deg,rgba(2,9,16,.5) 0,rgba(2,9,16,.5) 30%,rgba(2,9,16,.42) 60%,rgba(2,9,16,.3) 85%,rgba(2,9,16,.22) 100%)}#menu .hero{height:28%;right:4%;opacity:.8}}
+
+.account { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+.account .field { min-height: 44px; padding: 8px 12px; font-size: 16px; border-radius: 10px; border: 1px solid rgba(127, 227, 196, 0.4); background: rgba(0, 0, 0, 0.35); color: #fff; }
