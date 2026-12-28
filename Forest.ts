@@ -49,7 +49,7 @@ export class Forest {
   /** Деревья и камни отдельно (для раскладки ресурсов); те же круги лежат и в colliders. */
   readonly trees: TreeSpot[] = [];
   readonly rocks: Collider[] = [];
-  private readonly grass: THREE.InstancedMesh;
+  readonly grass: THREE.InstancedMesh;
   private readonly treeMeshes: THREE.InstancedMesh[] = [];
 
   constructor() {

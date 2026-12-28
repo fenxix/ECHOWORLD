@@ -37,8 +37,8 @@ const look = (bg: number, density: number, sky: number, ground: number, hemi: nu
   sunI,
 });
 
-const NORMAL = look(0x8fb09f, 0.028, 0xe3f4e8, 0x3c4a2e, 1.0, 0xfff0cc, 1.1);
-const OTHER = look(0x2b1f55, 0.034, 0x9a88ff, 0x1a1236, 0.9, 0x7ff0ff, 0.7);
+const NORMAL = look(0x93ad97, 0.026, 0xd9ecf0, 0x3d4228, 0.85, 0xffe4ad, 1.45);
+const OTHER = look(0x103039, 0.034, 0x5aa9c4, 0x071419, 0.85, 0x86cfff, 0.6);
 /**
  * Свет в лаборатории: прохладный, мягкий, статичный. Лабораторные материалы тёмные, поэтому полусфера
  * ярче, чем снаружи. Если интерьер выглядит слишком тёмным или блёклым — меняйте hemi и sunI здесь.
@@ -47,7 +47,7 @@ const INTERIOR = look(0x0c1317, 0.01, 0xd5f3f8, 0x23323a, 2.4, 0xcfeaff, 0.9);
 
 /**
  * Переключает восприятие: включает/выключает слой камеры и плавно меняет
- * цвет тумана и света. Пересчёт идёт только во время перехода (~0.7 c).
+ * цвет тумана и света. Пересчёт идёт только во время перехода (~1.5 c).
  */
 export class Perception {
   mode: PerceptionMode = 'normal';
@@ -124,9 +124,14 @@ export class Perception {
     this.apply();
   }
 
+  /** Доля Иного восприятия в картинке: 0..1, плавная. */
+  get blend(): number {
+    return this.t * this.t * (3 - 2 * this.t);
+  }
+
   update(dt: number): void {
     if (this.t === this.goal) return;
-    const step = dt / 0.7;
+    const step = dt / 1.5;
     this.t = this.t < this.goal ? Math.min(this.goal, this.t + step) : Math.max(this.goal, this.t - step);
     this.apply();
   }

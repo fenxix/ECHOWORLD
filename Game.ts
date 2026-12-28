@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Atmosphere } from './Atmosphere';
 import { Stamina } from './Stamina';
 import { Input } from './Input';
 import { Hud } from './Hud';
@@ -177,6 +178,7 @@ export class Game {
   private fpsFrames = 0;
   private fpsTime = 0;
   private studying = false;
+  private readonly atmosphere: Atmosphere;
   private readonly stamina = new Stamina();
   private studyProgress = 0;
   private watchCooldown = 0; // с до следующего наблюдения вблизи
@@ -290,6 +292,11 @@ export class Game {
     this.hud.onNewGame = () => this.startNewGame();
     this.hud.setSaveStatus(this.saves.persistent);
 
+    // Атмосфера создаётся после того, как лес полностью собран (включая древние деревья).
+    this.atmosphere = new Atmosphere(this.forest, sun);
+    this.scene.add(this.atmosphere.group, sun.target);
+    this.outsideNodes.push(this.atmosphere.group);
+
     this.loadProgress();
     this.refreshInventory();
     this.refreshGear();
@@ -359,6 +366,7 @@ export class Game {
     this.hud.setStamina(this.stamina.value, this.stamina.isExhausted);
     this.rig.update(dt, this.player.position, this.input);
     this.perception.update(dt);
+    this.atmosphere.update(time, this.perception.blend, this.player.position);
     this.lantern.update(dt);
     this.alive(time, this.player.position);
     this.scanner.update(dt, time, this.player.position);
@@ -942,6 +950,7 @@ export class Game {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.pixelRatio));
     this.camera.far = q.far;
     this.forest.setGrassCount(q.grass);
+    this.atmosphere.setQuality(settings.quality, this.renderer);
     this.traces.setDensity(q.fx);
     this.resize();
   }
