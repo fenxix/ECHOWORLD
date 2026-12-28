@@ -14,6 +14,8 @@ function el<T extends HTMLElement>(root: HTMLElement, selector: string): T {
 export class Hud {
   /** Значение джойстика: x вправо, y вперёд, от -1 до 1. */
   readonly joy = { x: 0, y: 0 };
+  /** Кнопка бега удерживается прямо сейчас. */
+  sprintHeld = false;
   onPerception: () => void = () => {};
   onInteract: () => void = () => {};
   onJump: () => void = () => {};
@@ -37,6 +39,10 @@ export class Hud {
   private readonly modeEl: HTMLElement;
   private readonly toastEl: HTMLElement;
   private readonly fadeEl: HTMLElement;
+  private readonly sprintBtn: HTMLElement;
+  private readonly staminaEl: HTMLElement;
+  private readonly staminaBar: HTMLElement;
+  private staminaKey = '';
   private fadeValue = 0;
   private readonly promptEl: HTMLElement;
   private readonly studyEl: HTMLElement;
@@ -84,6 +90,8 @@ export class Hud {
       <button class="btn small camera-btn" type="button" tabindex="-1">Камера</button>
       <button class="btn small settings-btn" type="button" tabindex="-1">Настройки</button>
       <div class="joy"><div class="knob"></div></div>
+      <button class="btn round sprint" type="button" tabindex="-1">Бег</button>
+      <div class="stamina" role="progressbar" aria-label="Выносливость" aria-valuemin="0" aria-valuemax="100"><i></i></div>
       <div class="actions">
         <button class="btn round jump" type="button" tabindex="-1">Прыжок</button>
         <button class="btn round interact" type="button" tabindex="-1">Действие</button>
@@ -177,6 +185,10 @@ export class Hud {
     this.newGameBtn = el(this.root, '.settings .newgame');
     this.confirmEl = el(this.root, '.settings .confirm');
 
+    this.sprintBtn = el(this.root, '.sprint');
+    this.staminaEl = el(this.root, '.stamina');
+    this.staminaBar = el(this.root, '.stamina i');
+    this.setupSprint();
     this.bind(el(this.root, '.jump'), () => this.onJump());
     this.bind(el(this.root, '.interact'), () => this.onInteract());
     this.bind(this.callBtn, () => this.onCall());
@@ -215,6 +227,43 @@ export class Hud {
     });
     this.setupJoystick(el(this.root, '.joy'), el(this.root, '.knob'));
     this.setMode('normal');
+  }
+
+  releaseSprint(): void {
+    this.sprintHeld = false;
+    this.sprintBtn.classList.remove('held');
+  }
+
+  /** Шкала выносливости. Полная — скрыта; DOM трогаем только при изменениях. */
+  setStamina(value: number, exhausted: boolean): void {
+    const pct = Math.floor(value);
+    const key = pct + (exhausted ? 'x' : '');
+    if (key === this.staminaKey) return;
+    this.staminaKey = key;
+    this.staminaBar.style.width = pct + '%';
+    this.staminaEl.setAttribute('aria-valuenow', String(pct));
+    this.staminaEl.classList.toggle('show', pct < 100);
+    this.staminaEl.classList.toggle('empty', exhausted);
+    this.sprintBtn.classList.toggle('off', exhausted);
+  }
+
+  private setupSprint(): void {
+    const btn = this.sprintBtn;
+    let activeId = -1;
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      activeId = e.pointerId;
+      btn.setPointerCapture(activeId);
+      this.sprintHeld = true;
+      btn.classList.add('held');
+    });
+    const end = (e: PointerEvent): void => {
+      if (e.pointerId === activeId) this.releaseSprint();
+    };
+    btn.addEventListener('pointerup', end);
+    btn.addEventListener('pointercancel', end);
+    btn.addEventListener('lostpointercapture', end);
+    btn.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   setFps(fps: number): void {

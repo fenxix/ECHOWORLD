@@ -98,7 +98,7 @@ html, body {
 
 /* --- Этап 2: подсказка, изучение, уведомление, журнал --- */
 .prompt, .study {
-  left: 50%; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  left: 50%; bottom: calc(98px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
   padding: 8px 14px; border-radius: 10px; background: var(--ui);
   border: 1px solid var(--other); font-size: 13px; text-align: center;
   opacity: 0; transition: opacity 0.2s;
@@ -556,3 +556,23 @@ html, body {
 /* «Позвать» — левее сетки, чтобы не накрывать «Прыжок» и верхние кнопки */
 .btn.round.call { right: calc(var(--edge) + var(--b1) + var(--b2) + var(--gap) * 2 + env(safe-area-inset-right, 0px)); }
 #hud.cam-on .actions .jump { display: none; }
+
+/* --- Бег и выносливость --- */
+.btn.round.sprint {
+  left: calc(var(--edge) + var(--joy) - 14px + env(safe-area-inset-left, 0px));
+  bottom: calc(var(--edge) + var(--joy) - 30px + env(safe-area-inset-bottom, 0px));
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.btn.round.sprint.held { border-color: var(--accent); background: rgba(127, 227, 196, 0.28); }
+.btn.round.sprint.off { opacity: 0.4; }
+@media (hover: hover) and (pointer: fine) { .btn.round.sprint { display: none; } }
+.stamina {
+  left: 50%; transform: translateX(-50%);
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  width: min(180px, var(--center-max)); height: 8px; border-radius: 4px; overflow: hidden;
+  background: var(--ui); border: 1px solid rgba(255, 255, 255, 0.3);
+  opacity: 0; transition: opacity 0.3s;
+}
+.stamina.show { opacity: 1; }
+.stamina i { display: block; height: 100%; width: 100%; background: var(--accent); }
+.stamina.empty i { background: #e0b08a; }

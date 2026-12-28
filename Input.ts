@@ -69,10 +69,16 @@ export class Input {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
+  /** Бег: зажат Shift или кнопка на экране. */
+  get sprinting(): boolean {
+    return this.hud.sprintHeld || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+  }
+
   /** Сбрасывает зажатые клавиши, джойстик и поворот камеры (пауза). */
   reset(): void {
     this.keys.clear();
     this.hud.joy.x = this.hud.joy.y = 0;
+    this.hud.releaseSprint();
     this.lookDX = this.lookDY = this.zoom = 0;
   }
 

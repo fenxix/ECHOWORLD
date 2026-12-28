@@ -6,7 +6,9 @@ import type { InteriorArea } from './LabInterior';
 import type { WallBox } from './Lab';
 
 const WALK_SPEED = 3.6; // м/с (раньше было 5 — стало медленнее на 28%)
-const RUN_SPEED = 6; // зарезервировано под будущий режим бега, пока не используется
+const RUN_SPEED = 5.8; // м/с, бег (расходует выносливость)
+const GAIT_UP = 4; // 1/с: как быстро набираем беговую скорость (тяжелее обычного шага)
+const GAIT_DOWN = 5; // 1/с: как быстро возвращаемся к шагу
 const ACCEL = 10; // «резкость» разгона, 1/с: чем больше, тем отзывчивее
 const DECEL = 8; // «резкость» торможения, 1/с
 const RADIUS = 0.3;
@@ -79,6 +81,8 @@ export class Player {
   private vx = 0;
   private vz = 0;
   private curSpeed = 0;
+  private topSpeed = WALK_SPEED; // плавно меняется между шагом и бегом
+  private travelled = 0; // фактическая скорость за последний кадр (с учётом стен)
   /** Пока игрок в лаборатории — её границы и мебель; снаружи null (работает рельеф и лес). */
   private interior: InteriorArea | null = null;
   /** Стены здания лаборатории снаружи (повёрнутые прямоугольники). Пусто, пока здание не задано. */
@@ -167,6 +171,8 @@ export class Player {
     this.vx = 0;
     this.vz = 0;
     this.curSpeed = 0;
+    this.topSpeed = WALK_SPEED;
+    this.travelled = 0;
     p.y = this.groundY(p.x, p.z);
     this.vy = 0;
     this.collide(p);
@@ -175,6 +181,11 @@ export class Player {
   /** Текущая скорость, м/с. */
   get speed(): number {
     return this.curSpeed;
+  }
+
+  /** Действительно ли персонаж перемещается (в стену упереться — не считается). */
+  get moving(): boolean {
+    return this.travelled > 0.5;
   }
 
   /** Короткий жест верхней половиной тела (можно во время ходьбы). Повторный вызов того же жеста перезапускает его. */
@@ -195,12 +206,16 @@ export class Player {
 
   /**
    * move: x вправо, y вперёд (относительно камеры); yaw — поворот камеры.
-   * run — задел под режим бега: пока Game его не передаёт, персонаж всегда идёт шагом.
+   * run — бег: Game передаёт true, только пока это разрешает выносливость.
    */
   update(dt: number, move: { x: number; y: number }, yaw: number, run = false): void {
     const p = this.group.position;
     const mag = Math.min(1, Math.hypot(move.x, move.y));
     const active = mag > 0.01;
+
+    const goal = run && active ? RUN_SPEED : WALK_SPEED;
+    const gait = goal > this.topSpeed ? GAIT_UP : GAIT_DOWN;
+    this.topSpeed += (goal - this.topSpeed) * (1 - Math.exp(-gait * dt));
 
     // Целевая скорость: куда и как быстро хотим идти.
     let tx = 0;
@@ -213,7 +228,7 @@ export class Player {
       const len = Math.hypot(mx, mz);
       const dx = mx / len;
       const dz = mz / len;
-      const top = (run ? RUN_SPEED : WALK_SPEED) * mag; // наклон джойстика = доля скорости
+      const top = this.topSpeed * mag; // наклон джойстика = доля скорости
       tx = dx * top;
       tz = dz * top;
 
@@ -234,11 +249,14 @@ export class Player {
       this.curSpeed = 0;
     }
 
+    const fromX = p.x;
+    const fromZ = p.z;
     if (this.curSpeed > 0) {
       p.x += this.vx * dt;
       p.z += this.vz * dt;
       this.collide(p);
     }
+    this.travelled = dt > 0 ? Math.hypot(p.x - fromX, p.z - fromZ) / dt : 0;
 
     if (this.mixer) this.animate(dt);
     else this.animateFallback(dt);

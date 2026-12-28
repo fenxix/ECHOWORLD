@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Stamina } from './Stamina';
 import { Input } from './Input';
 import { Hud } from './Hud';
 import { Forest } from './Forest';
@@ -176,6 +177,7 @@ export class Game {
   private fpsFrames = 0;
   private fpsTime = 0;
   private studying = false;
+  private readonly stamina = new Stamina();
   private studyProgress = 0;
   private watchCooldown = 0; // с до следующего наблюдения вблизи
   private shotRequested = false; // затвор нажат: снимок сделается в этом или следующем кадре
@@ -350,7 +352,11 @@ export class Game {
     }
 
     // Во время перехода и пока открыта панель игрок стоит на месте.
-    this.player.update(dt, this.hud.panelOpen || this.trans ? IDLE_MOVE : this.input.getMove(), this.rig.yaw);
+    const blocked = this.hud.panelOpen || this.trans !== null;
+    // Бежим только если в прошлом кадре персонаж реально перемещался: стоя выносливость не тратится.
+    const run = this.stamina.update(dt, this.input.sprinting, !blocked && this.player.moving);
+    this.player.update(dt, blocked ? IDLE_MOVE : this.input.getMove(), this.rig.yaw, run);
+    this.hud.setStamina(this.stamina.value, this.stamina.isExhausted);
     this.rig.update(dt, this.player.position, this.input);
     this.perception.update(dt);
     this.lantern.update(dt);
