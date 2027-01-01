@@ -8,7 +8,7 @@ import { SaveManager } from './SaveSystem';
 import { createDefaultBackend } from './SaveStorage';
 import { settings, update, applyDom, type Settings } from './settings';
 
-type Screen = 'main' | 'coop' | 'settings' | 'pause';
+type Screen = 'main' | 'coop' | 'settings' | 'pause' | 'params';
 /** Заготовка под будущую сеть: сейчас список всегда пуст. */
 interface Friend { avatar: string; name: string; online: boolean }
 const friends: Friend[] = [];
@@ -99,12 +99,12 @@ export function startMenu(app: HTMLElement): void {
       }],
       ['Войти по коду', () => {
         const input = el('input', 'code');
-        input.maxLength = 6;
+        input.maxLength = 8;
         input.placeholder = 'КОД';
         const status = note('');
         return [input, button('Присоединиться', () => {
-          status.textContent = /^[A-Z0-9]{6}$/i.test(input.value.trim())
-            ? 'Онлайн-подключение пока не реализовано.' : 'Код — 6 латинских букв или цифр.';
+          status.textContent = /^[A-Z0-9]{8}$/i.test(input.value.trim())
+            ? 'Онлайн-подключение пока не реализовано.' : 'Код — 8 латинских букв или цифр.';
         }), status];
       }],
       ['Друзья', () => friends.length ? friends.map((f) => {
@@ -148,11 +148,31 @@ export function startMenu(app: HTMLElement): void {
     } else if (screen === 'settings') {
       box.append(back(), el('h2', '', 'Настройки'));
       tabs(box, TABS.map(([name, rows, note]) => [name, () => [...rows.map(row), el('p', 'note', note)]]));
+    } else if (screen === 'params') {
+      const { other, locked } = game!.perceptionInfo;
+      const pick = (text: string, on: boolean) => {
+        const b = button((on ? '● ' : '○ ') + text, () => {
+          if (on) return;
+          game!.togglePerception();
+          show('params');
+        }, on ? 'primary' : '');
+        b.disabled = locked;
+        return b;
+      };
+      box.append(
+        button('← Назад', () => show('pause'), 'ghost'),
+        el('h2', '', 'Игровые параметры'),
+        el('p', 'note', 'Восприятие (бета): ' + (other ? 'Other' : 'Normal')),
+        pick('Normal', !other),
+        pick('Other', other),
+        ...(locked ? [el('p', 'note', 'В лаборатории восприятие не меняется.')] : []),
+      );
     } else {
       let force = false;
       box.append(
         el('h2', '', 'Пауза'),
         button('Продолжить', resume, 'primary'),
+        button('Игровые параметры', () => show('params')),
         button('Настройки', () => show('settings')),
         button('В главное меню', (b) => {
           if (!game!.save() && !force) {
@@ -224,6 +244,7 @@ export function startMenu(app: HTMLElement): void {
     if (current) {
       e.stopPropagation();
       if (esc && current === 'pause') resume();
+      else if (esc && current === 'params') show('pause');
     } else if (e.code === 'KeyP') pause();
   }, true);
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });

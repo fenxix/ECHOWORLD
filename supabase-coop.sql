@@ -88,7 +88,8 @@ create policy m_del on public.world_members for delete to authenticated using (
   role <> 'owner' and (user_id = auth.uid() or exists(select 1 from public.worlds w where w.id = world_id and w.owner_id = auth.uid())));
 
 -- Профили: раньше их мог читать любой. Теперь: свой, друзья и напарники по миру.
-drop policy "profiles: read profiles" on public.profiles;
+drop policy if exists "read profiles" on public.profiles;
+drop policy if exists "profiles: read profiles" on public.profiles;
 create policy p_read on public.profiles for select to authenticated using (
   id = auth.uid()
   or exists(select 1 from public.friendships f where auth.uid() in (f.requester_id,f.receiver_id) and profiles.id in (f.requester_id,f.receiver_id))

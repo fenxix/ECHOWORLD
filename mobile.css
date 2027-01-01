@@ -1,0 +1,41 @@
+/* Компактный HUD. Подключается после style.css и переопределяет раскладку. */
+#hud {
+  --edge: 20px; --joy: calc(124px * var(--joy-scale, 1)); --act: 60px; --gap: 10px;
+  --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); --sb: env(safe-area-inset-bottom, 0px);
+  --side: calc(var(--edge) + var(--act) * 2 + var(--gap) + max(var(--sl), var(--sr)));
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+body:not(.in-menu) { overscroll-behavior: none; }
+#hud .actions {
+  right: calc(var(--edge) + var(--sr)); bottom: calc(var(--edge) + var(--sb));
+  display: grid; grid-template-columns: repeat(2, var(--act)); grid-template-areas: "cam run" "act jump";
+  gap: var(--gap); place-items: center;
+}
+#hud .actions .btn {
+  position: static; width: var(--act); height: var(--act); min-width: 0; min-height: 0; padding: 0;
+  border-radius: 50%; font-size: 11px; pointer-events: auto; touch-action: none;
+  background: rgba(10, 16, 18, 0.38); border: 1px solid rgba(255, 255, 255, 0.28);
+}
+#hud .actions .camera-btn { grid-area: cam; width: 50px; height: 50px; font-size: 10px; }
+#hud .actions .sprint { grid-area: run; }
+#hud .actions .interact { grid-area: act; }
+#hud .actions .jump { grid-area: jump; width: 64px; height: 64px; }
+#hud .actions .btn.press, #hud .actions .btn.held, #hud .actions .btn.on { background: rgba(127, 227, 196, 0.32); border-color: var(--accent); }
+#hud .actions .btn.off { opacity: 0.4; }
+#hud.cam-on .actions .jump { visibility: hidden; }
+#hud .joy { left: calc(var(--edge) + var(--sl)); bottom: calc(var(--edge) + var(--sb)); background: rgba(10, 16, 18, 0.28); border-width: 1px; }
+#hud .knob { width: 50px; height: 50px; margin: -25px 0 0 -25px; }
+#hud .btn.round.call { width: var(--act); height: var(--act); right: calc(var(--edge) + var(--act) * 2 + var(--gap) * 2 + var(--sr)); bottom: calc(var(--edge) + var(--act) + var(--gap) + var(--sb)); }
+#hud .btn.shutter { width: 64px; height: 64px; right: calc(var(--edge) + var(--sr)); bottom: calc(var(--edge) + var(--act) * 2 + var(--gap) * 2 + var(--sb)); }
+#hud .camthumb { right: calc(var(--edge) + 74px + var(--sr)); bottom: calc(var(--edge) + var(--act) * 2 + var(--gap) * 2 + var(--sb)); width: 76px; }
+#hud .quick { bottom: calc(6px + var(--sb)); gap: 4px; padding: 3px; border-radius: 12px; }
+#hud .qslot { flex: 0 1 46px; width: 46px; height: 44px; gap: 1px; }
+#hud .fps { padding: 3px 5px; font-size: 10px; opacity: 0.5; }
+#hud .mode { font-size: 11px; padding: 4px 8px; opacity: 0.75; }
+#hud .journal-btn, #hud .pause-btn, #hud .settings-btn { min-height: 44px; padding: 0 10px; font-size: 11px; background: rgba(10, 16, 18, 0.38); }
+
+/* Узкий портрет: панель предметов поднимается над управлением */
+@media (max-width: 559px) {
+  #hud { --edge: 12px; --act: 56px; --joy: calc(112px * var(--joy-scale, 1)); }
+  #hud .quick { bottom: calc(var(--edge) + var(--act) * 2 + var(--gap) + 12px + var(--sb)); max-width: calc(100vw - 24px); }
+}

@@ -243,7 +243,6 @@ export class Game {
     this.camOverlay = new CameraOverlay(this.hud.cameraRoot, () => this.takePhoto());
     this.perception = new Perception(this.scene, fog, this.camera, hemi, sun);
     // Бета: кнопка и клавиша переключения восприятия работают. В финале Perception.policy = 'bound' скроет кнопку сам.
-    this.hud.setPerceptionSwitch(this.perception.canSwitch);
 
     this.input.onPerception = () => this.togglePerception();
     this.input.onInteract = () => this.interact();
@@ -274,7 +273,6 @@ export class Game {
       if (this.camTool.active) this.exitCamera();
     };
     this.hud.onCamera = () => this.toggleCamera();
-    this.hud.onPerception = () => this.togglePerception();
     this.hud.onInteract = () => this.interact();
     this.hud.onJump = () => this.player.jump();
     this.hud.onJournal = () => { if (!this.trans) this.hud.toggleJournal(); };
@@ -527,7 +525,12 @@ export class Game {
     this.saveNow();
   }
 
-  private togglePerception(): void {
+  /** Для меню паузы «Игровые параметры». */
+  get perceptionInfo(): { other: boolean; locked: boolean } {
+    return { other: this.perception.mode === 'other', locked: !this.perception.canSwitch || this.inside || !!this.trans };
+  }
+
+  togglePerception(): void {
     if (this.trans) return;
     if (!this.perception.canSwitch) return;
     if (this.inside) {

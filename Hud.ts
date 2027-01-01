@@ -16,7 +16,6 @@ export class Hud {
   readonly joy = { x: 0, y: 0 };
   /** Кнопка бега удерживается прямо сейчас. */
   sprintHeld = false;
-  onPerception: () => void = () => {};
   onInteract: () => void = () => {};
   onJump: () => void = () => {};
   onJournal: () => void = () => {};
@@ -35,7 +34,6 @@ export class Hud {
 
   private readonly root = document.createElement('div');
   private readonly fpsEl: HTMLElement;
-  private readonly perceptionBtn: HTMLElement;
   private readonly modeEl: HTMLElement;
   private readonly toastEl: HTMLElement;
   private readonly fadeEl: HTMLElement;
@@ -87,15 +85,14 @@ export class Hud {
       <div class="fps">FPS --</div>
       <div class="mode"></div>
       <button class="btn small journal-btn" type="button" tabindex="-1">Журнал</button>
-      <button class="btn small camera-btn" type="button" tabindex="-1">Камера</button>
       <button class="btn small settings-btn" type="button" tabindex="-1">Настройки</button>
       <div class="joy"><div class="knob"></div></div>
-      <button class="btn round sprint" type="button" tabindex="-1">Бег</button>
       <div class="stamina" role="progressbar" aria-label="Выносливость" aria-valuemin="0" aria-valuemax="100"><i></i></div>
       <div class="actions">
+        <button class="btn small camera-btn" type="button" tabindex="-1">Камера</button>
+        <button class="btn round sprint" type="button" tabindex="-1">Бег</button>
         <button class="btn round jump" type="button" tabindex="-1">Прыжок</button>
         <button class="btn round interact" type="button" tabindex="-1">Действие</button>
-        <button class="btn round main perception" type="button" tabindex="-1">Восприятие</button>
       </div>
       <button class="btn round call hidden" type="button" tabindex="-1"></button>
       <div class="quick">
@@ -148,7 +145,6 @@ export class Hud {
     document.body.appendChild(this.root);
 
     this.fpsEl = el(this.root, '.fps');
-    this.perceptionBtn = el(this.root, '.perception');
     this.modeEl = el(this.root, '.mode');
     this.toastEl = el(this.root, '.toast');
     this.fadeEl = el(this.root, '.fade');
@@ -192,7 +188,6 @@ export class Hud {
     this.bind(el(this.root, '.jump'), () => this.onJump());
     this.bind(el(this.root, '.interact'), () => this.onInteract());
     this.bind(this.callBtn, () => this.onCall());
-    this.bind(this.perceptionBtn, () => this.onPerception());
     this.bind(el(this.root, '.journal-btn'), () => this.onJournal());
     this.bind(this.cameraBtn, () => this.onCamera());
     this.bind(el(this.root, '.journal .close'), () => this.toggleJournal(false));
@@ -273,14 +268,6 @@ export class Hud {
   setMode(mode: PerceptionMode): void {
     this.root.classList.toggle('other', mode === 'other');
     this.modeEl.textContent = mode === 'other' ? 'Иное восприятие' : 'Обычное восприятие';
-  }
-
-  /**
-   * Показывает или прячет кнопку «Восприятие». Сейчас она нужна для бета-тестирования; в финальной игре восприятие
-   * выбирается при создании мира: Game передаёт сюда perception.canSwitch, и кнопка скроется сама, HUD менять не придётся.
-   */
-  setPerceptionSwitch(on: boolean): void {
-    this.perceptionBtn.classList.toggle('hidden', !on);
   }
 
   /** Затемнение экрана при переходе в лабораторию и обратно: 0 — нет, 1 — чёрный. Пишет в DOM только при смене значения. */
@@ -544,8 +531,12 @@ export class Hud {
   private bind(button: HTMLElement, fn: () => void): void {
     button.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      button.classList.add('press');
       fn();
     });
+    for (const t of ['pointerup', 'pointercancel', 'pointerleave']) {
+      button.addEventListener(t, () => button.classList.remove('press'));
+    }
   }
 
   private setupJoystick(base: HTMLElement, knob: HTMLElement): void {
@@ -580,6 +571,12 @@ export class Hud {
       this.joy.x = 0;
       this.joy.y = 0;
     };
+
+    base.addEventListener('lostpointercapture', end);
+    window.addEventListener('blur', () => {
+      this.releaseSprint();
+      if (activeId !== -1) end({ pointerId: activeId } as PointerEvent);
+    });
 
     base.addEventListener('pointerdown', (e) => {
       if (activeId !== -1) return;

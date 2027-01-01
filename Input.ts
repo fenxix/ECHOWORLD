@@ -40,7 +40,7 @@ export class Input {
       }
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
-    window.addEventListener('blur', () => this.keys.clear());
+    window.addEventListener('blur', () => { this.keys.clear(); this.camPointer = -1; });
 
     // Поворот камеры: перетаскивание пальцем или мышью по свободной части экрана.
     canvas.addEventListener('pointerdown', (e) => {

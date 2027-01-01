@@ -1,4 +1,5 @@
 import './style.css';
+import './mobile.css';
 import { startMenu } from './menu';
 import { bootScreen } from './pwa';
 
